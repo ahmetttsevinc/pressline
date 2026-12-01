@@ -1,4 +1,4 @@
-"""Read models of a batch: the detail page and the SPC view.
+"""Read models of a batch: the detail page, the SPC view and the measurement pages.
 
 These are query-only use cases (no role check, nothing audited): any logged-in
 user may read them; the web layer enforces "logged in".
@@ -8,12 +8,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
+from typing import Final
 
 from pressline.config import SpcSettings
+from pressline.domain.errors import ValidationError
 from pressline.domain.models import (
     Alarm,
     Batch,
     Machine,
+    MeasurementRow,
     Product,
     Signature,
     SubgroupStats,
@@ -24,6 +28,11 @@ from pressline.domain.spc import Capability, ControlLimits
 from pressline.ports.repositories import UnitOfWork, UnitOfWorkFactory
 from pressline.services._common import found
 from pressline.services.spc_metrics import BaselineStatus, batch_statistics
+
+MAX_MEASUREMENT_PAGE_SIZE: Final = 1000
+
+MeasurementKey = tuple[datetime, int, int]
+"""Keyset position of a measurement: ``(ts, revolution_id, station)``."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +85,18 @@ class SpcView:
     tablet_count: int
 
 
+@dataclass(frozen=True, slots=True)
+class MeasurementPage:
+    """One page of measurements ordered by ``(ts, revolution_id, station)``.
+
+    ``next_after`` is the key of the last row when another page exists; pass
+    it as ``after`` to get that page. ``None`` means this is the last page.
+    """
+
+    rows: tuple[MeasurementRow, ...]
+    next_after: MeasurementKey | None
+
+
 class BatchViewService:
     """Builds the batch detail and SPC read models."""
 
@@ -126,6 +147,42 @@ class BatchViewService:
             revolution_count=revolution_count,
             tablet_count=stats.weight_summary.count if stats.weight_summary else 0,
         )
+
+    async def measurements(
+        self,
+        batch_id: int,
+        *,
+        ts_from: datetime | None = None,
+        ts_to: datetime | None = None,
+        station: int | None = None,
+        after: MeasurementKey | None = None,
+        limit: int = 500,
+    ) -> MeasurementPage:
+        """Return a page of the batch's tablet measurements (keyset paging).
+
+        ``ts_from`` is inclusive, ``ts_to`` exclusive; ``limit`` is clamped to
+        ``1..MAX_MEASUREMENT_PAGE_SIZE``. Raises ``NotFoundError`` for an
+        unknown batch and ``ValidationError`` for an empty time window.
+        """
+        if ts_from is not None and ts_to is not None and ts_from >= ts_to:
+            raise ValidationError("'from' must be earlier than 'to'")
+        page_size = max(1, min(limit, MAX_MEASUREMENT_PAGE_SIZE))
+        async with self._uow_factory() as uow:
+            batch = found(await uow.batches.get(batch_id), f"batch {batch_id}")
+            # One extra row tells whether another page exists.
+            rows = await uow.measurements.list_measurements(
+                batch.id,
+                ts_from=ts_from,
+                ts_to=ts_to,
+                station=station,
+                after=after,
+                limit=page_size + 1,
+            )
+        page = tuple(rows[:page_size])
+        if len(rows) <= page_size:
+            return MeasurementPage(rows=page, next_after=None)
+        last = page[-1]
+        return MeasurementPage(rows=page, next_after=(last.ts, last.revolution_id, last.station))
 
 
 async def _signature_view(uow: UnitOfWork, signature: Signature) -> SignatureView:

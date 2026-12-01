@@ -41,7 +41,7 @@ services:
 
   migrate:
     <<: *app
-    command: ["sh", "-c", "alembic upgrade head && python -m pressline.seed"]
+    command: ["sh", "-c", "python -m pressline.migrate && python -m pressline.seed"]
     depends_on:
       db:
         condition: service_healthy

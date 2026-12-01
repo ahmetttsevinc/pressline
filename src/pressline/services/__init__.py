@@ -27,6 +27,7 @@ from pressline.services.api_keys import ApiKeyService
 from pressline.services.audit_trail import AuditTrailService
 from pressline.services.batch_views import BatchViewService
 from pressline.services.batches import BatchService
+from pressline.services.csv_imports import CsvImportService
 from pressline.services.dashboard import DashboardService
 from pressline.services.machines import MachineService
 from pressline.services.products import ProductService
@@ -49,6 +50,7 @@ class Services:
     batch_views: BatchViewService
     alarms: AlarmService
     dashboard: DashboardService
+    csv_imports: CsvImportService
 
 
 def build_services(
@@ -74,4 +76,5 @@ def build_services(
         batch_views=BatchViewService(uow_factory, settings.spc),
         alarms=AlarmService(uow_factory, clock, audit),
         dashboard=DashboardService(uow_factory, settings.spc),
+        csv_imports=CsvImportService(uow_factory, audit),
     )
