@@ -1,0 +1,50 @@
+# Scheduled smoke test against production (https://pressline.asevinc.com).
+#
+# Runs the read-mostly suite in tests/smoke every six hours (at minute 17, off
+# the busy full hour) and on demand. A failure fails the workflow, which emails
+# the repository owner through GitHub's default notifications. It never
+# deploys or rolls back and needs no secrets: the site is public.
+
+name: Production smoke
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prod-smoke
+  cancel-in-progress: false
+
+env:
+  PROD_URL: https://pressline.asevinc.com
+
+jobs:
+  smoke:
+    name: Smoke suite against production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run playwright install --with-deps chromium
+      - name: Show deployed version
+        run: curl --silent --show-error --fail --max-time 10 "$PROD_URL/version"
+      - name: Smoke suite
+        run: >-
+          uv run pytest tests/smoke --base-url "$PROD_URL"
+          --tracing retain-on-failure --output test-results
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: prod-smoke-results
+          path: test-results/
+          retention-days: 14
+          if-no-files-found: ignore

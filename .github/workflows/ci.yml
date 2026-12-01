@@ -1,0 +1,385 @@
+# CI for every pull request and push to main; continuous deployment on main.
+#
+#   lint, typecheck, unit, test, e2e, docker-build, workflow-lint   (always)
+#   publish -> deploy -> smoke-prod                                 (push to main only)
+#
+# Production access goes through Cloudflare Access (service token) over SSH;
+# see docs/deployment.md and docs/adr/0008-*.md. No application secret lives in
+# GitHub: the deploy jobs only hold what is needed to reach the host.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Least privilege by default; jobs that need more ask for it explicitly.
+permissions:
+  contents: read
+
+# A new commit on a pull request cancels the superseded run. Runs on main are
+# never cancelled while in progress: they queue per ref, so deployments happen
+# in commit order. (GitHub keeps at most one pending run per group; a queued
+# main run that is overtaken by a newer one is dropped before it starts.)
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHON_VERSION: "3.12"
+  PROD_URL: https://pressline.asevinc.com
+
+jobs:
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+
+  typecheck:
+    name: Type check (mypy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run mypy
+
+  unit:
+    name: Unit + property tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - run: uv sync --frozen
+      # Fast feedback without Docker. Coverage is reported here but gated in `test`.
+      - run: uv run pytest tests/unit tests/property --cov=pressline --cov-report=xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-unit
+          path: coverage.xml
+          retention-days: 7
+
+  test:
+    name: Unit + property + integration (coverage gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - run: uv sync --frozen
+      # GitHub-hosted Ubuntu runners ship a Docker daemon, which testcontainers
+      # uses to start a throwaway TimescaleDB.
+      #
+      # The coverage gates (>= 80 % overall, >= 90 % for domain and audit) are
+      # enforced on the combined run on purpose: persistence, ingest, simulator
+      # I/O and the API are only exercised by integration tests, so a gate on
+      # the unit job alone would either fail or have to be set meaninglessly
+      # low. Coverage is a property of the whole suite, so it is measured once,
+      # on the union. `make test` holds the exact thresholds.
+      - run: make test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-full
+          path: coverage.xml
+          retention-days: 7
+          if-no-files-found: ignore
+
+  e2e:
+    name: End-to-end (Playwright vs compose stack)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Equivalent to `-f docker-compose.yml -f docker-compose.e2e.yml` on every call.
+      COMPOSE_FILE: docker-compose.yml:docker-compose.e2e.yml
+      PRESSLINE_GIT_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Start the stack
+        run: docker compose up --build -d --wait
+      - name: Wait for /readyz
+        run: |
+          for _ in $(seq 1 60); do
+            if curl --silent --fail --output /dev/null http://localhost:8000/readyz; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::web did not become ready within 120 s"
+          exit 1
+      - run: uv run playwright install --with-deps chromium
+      - name: Run Playwright journeys
+        run: >-
+          uv run pytest tests/e2e --base-url http://localhost:8000
+          --tracing retain-on-failure --output test-results
+      - name: Collect compose logs
+        if: failure()
+        run: |
+          mkdir -p test-results
+          docker compose logs --no-color > test-results/compose.log 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-results
+          path: test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Tear down
+        if: always()
+        run: docker compose down -v --remove-orphans
+
+  docker-build:
+    name: Docker image build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      # Proves the image builds; never pushes. Publishing happens in `publish`.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  workflow-lint:
+    name: Workflow and shell lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: actionlint
+        # actionlint also runs shellcheck on every `run:` block (shellcheck is
+        # preinstalled on GitHub-hosted Ubuntu runners).
+        run: |
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7
+          ./actionlint -color
+      - name: shellcheck
+        run: shellcheck deploy/remote_deploy.sh
+
+  # ---------------------------------------------------------------------------
+  # Continuous deployment: push to main only, after every test job is green.
+  # The deploy-prod concurrency group never cancels a running job.
+  # ---------------------------------------------------------------------------
+
+  publish:
+    name: Publish image to GHCR
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, typecheck, unit, test, e2e, docker-build, workflow-lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Image metadata
+        id: meta
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          version="$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")"
+          {
+            echo "image=ghcr.io/${owner}/pressline"
+            echo "image_tag=sha-${GITHUB_SHA::7}"
+            echo "version=${version}"
+            echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.image_tag }}
+            ${{ steps.meta.outputs.image }}:latest
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            BUILT_AT=${{ steps.meta.outputs.built_at }}
+            VERSION=${{ steps.meta.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.built_at }}
+            org.opencontainers.image.licenses=MIT
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to homelab
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, typecheck, unit, test, e2e, docker-build, workflow-lint, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://pressline.asevinc.com
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cloudflared
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/cloudflared.deb" \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+          sudo dpkg -i "$RUNNER_TEMP/cloudflared.deb"
+          cloudflared --version
+      - name: Configure SSH through Cloudflare Access
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        # The host key is pinned (no accept-new). The Access service token is
+        # not written to disk: ssh runs ProxyCommand through a shell, which
+        # expands the CF_ACCESS_* variables from the environment of each ssh call.
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host pressline-prod
+            HostName ${DEPLOY_SSH_HOST}
+            User ${DEPLOY_SSH_USER}
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
+            ServerAliveInterval 15
+            ProxyCommand cloudflared access ssh --hostname %h --service-token-id \$CF_ACCESS_CLIENT_ID --service-token-secret \$CF_ACCESS_CLIENT_SECRET
+          EOF
+          chmod 600 ~/.ssh/config
+      - name: Copy compose file and deploy script
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: scp docker-compose.prod.yml deploy/remote_deploy.sh pressline-prod:/opt/pressline/
+      - name: Deploy ${{ needs.publish.outputs.image_tag }}
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          IMAGE_TAG: ${{ needs.publish.outputs.image_tag }}
+        # IMAGE_TAG is expanded on the runner on purpose (sha-<hex>, no shell metacharacters).
+        run: |
+          # shellcheck disable=SC2029
+          ssh pressline-prod "bash /opt/pressline/remote_deploy.sh ${IMAGE_TAG}"
+
+  smoke-prod:
+    name: Production smoke tests
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, typecheck, unit, test, e2e, docker-build, workflow-lint, publish, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+    # Same environment as deploy: the rollback step below needs the SSH secrets.
+    environment:
+      name: production
+      url: https://pressline.asevinc.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run playwright install --with-deps chromium
+      - name: Wait until /version reports this commit
+        id: version
+        run: |
+          for _ in $(seq 1 24); do
+            deployed="$(curl --silent --fail --max-time 10 -H 'Cache-Control: no-cache' \
+              "$PROD_URL/version" | jq -r '.git_sha' || true)"
+            if [ "$deployed" = "$GITHUB_SHA" ]; then
+              echo "production runs $deployed"
+              exit 0
+            fi
+            echo "production reports '${deployed:-unreachable}', waiting"
+            sleep 5
+          done
+          echo "::error::/version did not report $GITHUB_SHA within 2 minutes"
+          exit 1
+      - name: Smoke suite
+        id: smoke
+        run: >-
+          uv run pytest tests/smoke --base-url "$PROD_URL"
+          --tracing retain-on-failure --output test-results
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: smoke-prod-results
+          path: test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+      # The deploy itself was healthy (remote_deploy.sh already rolls back when
+      # /readyz fails). A failing smoke suite after that is a functional
+      # regression: return to the previous image. Not triggered by failures in
+      # runner setup steps, which say nothing about the deployment.
+      - name: Install cloudflared for rollback
+        if: failure() && (steps.version.outcome == 'failure' || steps.smoke.outcome == 'failure')
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/cloudflared.deb" \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+          sudo dpkg -i "$RUNNER_TEMP/cloudflared.deb"
+      - name: Roll back
+        if: failure() && (steps.version.outcome == 'failure' || steps.smoke.outcome == 'failure')
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # The single quotes are intended: ssh's shell expands the token variables.
+          # shellcheck disable=SC2016
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ProxyCommand='cloudflared access ssh --hostname %h --service-token-id $CF_ACCESS_CLIENT_ID --service-token-secret $CF_ACCESS_CLIENT_SECRET' \
+            "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}" "bash /opt/pressline/remote_deploy.sh --rollback"

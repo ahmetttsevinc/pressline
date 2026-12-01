@@ -1,0 +1,36 @@
+# REFERENCE ONLY - this file is not used by the deployment.
+#
+# The production tunnel is *remotely managed*: cloudflared was installed on the
+# host with `cloudflared service install <token>` and receives its ingress
+# rules from the Cloudflare dashboard (Zero Trust > Networks > Tunnels >
+# <tunnel> > Public Hostname). The dashboard entries are equivalent to the
+# ingress rules below. Keep this file in sync with the dashboard so the
+# repository documents what the edge actually routes.
+#
+# It is also the starting point for a *locally managed* tunnel, should the
+# dashboard ever be abandoned:
+#   cloudflared tunnel login
+#   cloudflared tunnel create pressline
+#   cloudflared tunnel route dns pressline pressline.asevinc.com
+#   cloudflared tunnel route dns pressline ssh-pressline.asevinc.com
+#   sudo cp config.example.yml /etc/cloudflared/config.yml   # fill in the tunnel id
+#   sudo cloudflared service install
+
+tunnel: 00000000-0000-0000-0000-000000000000          # tunnel UUID
+credentials-file: /etc/cloudflared/00000000-0000-0000-0000-000000000000.json
+
+ingress:
+  # Public web application. `web` publishes only on 127.0.0.1:8000 (IPv4), so
+  # the IPv4 loopback address is used instead of "localhost", which may resolve
+  # to ::1 first. WebSockets (/ws/live) need no extra configuration.
+  - hostname: pressline.asevinc.com
+    service: http://127.0.0.1:8000
+
+  # SSH for the CD pipeline. Protected by a Cloudflare Access application that
+  # only admits the GitHub Actions service token (and optionally the owner).
+  # Clients connect with `cloudflared access ssh --hostname %h ...` as ProxyCommand.
+  - hostname: ssh-pressline.asevinc.com
+    service: ssh://127.0.0.1:22
+
+  # Everything else: no origin.
+  - service: http_status:404

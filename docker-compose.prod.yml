@@ -1,0 +1,157 @@
+# Production stack on the homelab host (see docs/deployment.md).
+#
+# Lives in /opt/pressline next to the host-only .env file and is driven by
+# deploy/remote_deploy.sh:
+#   docker compose -f docker-compose.prod.yml --env-file .env up -d --remove-orphans
+#
+# Differences to docker-compose.yml (local development):
+# - every Python service runs the published image from GHCR, nothing is built here
+# - only `web` binds to the host, and only on 127.0.0.1:8000 (Cloudflare Tunnel ingress);
+#   OPC UA (4840) and the simulator control API (8100) stay on the compose network
+# - secrets come from .env; startup fails fast with a clear message if one is missing
+# - log rotation, memory limits and a nightly demo reset (`reset` service)
+
+name: pressline
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app-env: &app-env
+  TZ: ${TZ:-Europe/Berlin}
+  PRESSLINE_ENV: ${PRESSLINE_ENV:-prod}
+  PRESSLINE_DEMO_MODE: ${PRESSLINE_DEMO_MODE:-true}
+  PRESSLINE_LOG_LEVEL: ${PRESSLINE_LOG_LEVEL:-INFO}
+  # Settings.validate_for_production() runs in every process when PRESSLINE_ENV=prod,
+  # so every service needs the secret key and the admin password.
+  PRESSLINE_SECRET_KEY: ${PRESSLINE_SECRET_KEY:?set PRESSLINE_SECRET_KEY in .env}
+  PRESSLINE_ADMIN_PASSWORD: ${PRESSLINE_ADMIN_PASSWORD:?set PRESSLINE_ADMIN_PASSWORD in .env}
+  PRESSLINE_PUBLIC_URL: ${PRESSLINE_PUBLIC_URL:-https://pressline.asevinc.com}
+  PRESSLINE_GIT_REPO_URL: ${PRESSLINE_GIT_REPO_URL:-}
+  # POSTGRES_PASSWORD is embedded in a URL: use URL-safe characters (openssl rand -hex 32).
+  PRESSLINE_DATABASE__URL: postgresql+asyncpg://pressline:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/pressline
+  PRESSLINE_ADAPTERS: >-
+    [{"type": "opcua", "name": "press01-opcua",
+      "options": {"endpoint": "opc.tcp://simulator:4840/pressline/",
+                  "machine_code": "PRESS01", "node_root": "Press01"}}]
+  PRESSLINE_WEB__SIMULATOR_CONTROL_URL: http://simulator:8100
+  PRESSLINE_WEB__SESSION_COOKIE_SECURE: "true"
+
+x-app: &app
+  image: ghcr.io/${PRESSLINE_IMAGE_OWNER:?set PRESSLINE_IMAGE_OWNER (lowercase GitHub owner) in .env}/pressline:${PRESSLINE_IMAGE_TAG:?set PRESSLINE_IMAGE_TAG in .env}
+  environment: *app-env
+  restart: unless-stopped
+  logging: *logging
+  mem_limit: 512m
+
+services:
+  db:
+    image: timescale/timescaledb:2.17.2-pg16
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      POSTGRES_USER: pressline
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: pressline
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pressline -d pressline"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 1g
+
+  # One-shot: schema migrations, data lifecycle policies and idempotent seed.
+  # Runs on every `up`; the other services wait until it exited successfully.
+  migrate:
+    <<: *app
+    command: ["sh", "-c", "alembic upgrade head && python -m pressline.seed"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  simulator:
+    <<: *app
+    command: ["python", "-m", "pressline.simulator"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8100/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 20s
+
+  # ingest and reset have no network endpoint to probe. A crash ends the
+  # process and `restart: unless-stopped` brings it back; whether live data
+  # actually flows is checked end to end by the smoke suite (tests/smoke).
+  ingest:
+    <<: *app
+    command: ["python", "-m", "pressline.ingest"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      simulator:
+        condition: service_healthy
+
+  web:
+    <<: *app
+    # --forwarded-allow-ips: cloudflared runs on the host and connects to
+    # 127.0.0.1:8000. Docker forwards that connection into the container
+    # (docker-proxy, or DNAT plus masquerading when the userland proxy is off),
+    # so inside the container the peer address is NOT 127.0.0.1 but the
+    # gateway of the compose network. The network below pins that gateway to
+    # 172.30.80.1, and uvicorn trusts X-Forwarded-For / X-Forwarded-Proto from
+    # that address only. Because the port is published on 127.0.0.1 alone, only
+    # processes on the host (i.e. cloudflared) can arrive from the gateway;
+    # other containers on the network connect with their own addresses and are
+    # not trusted. Change subnet, gateway and this flag together.
+    command:
+      - uvicorn
+      - pressline.api.app:create_app
+      - --factory
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - 172.30.80.1
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/readyz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 20s
+
+  # Nightly demo reset at 03:00 Europe/Berlin (in-process scheduler, no cron):
+  # re-seeds the database, clears simulator faults, restarts the running batch.
+  reset:
+    <<: *app
+    command: ["python", "-m", "pressline.reset"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      simulator:
+        condition: service_healthy
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.80.0/24
+          gateway: 172.30.80.1
+
+volumes:
+  pgdata:
