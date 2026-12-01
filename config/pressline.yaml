@@ -1,0 +1,43 @@
+# PressLine default configuration.
+# Every value can be overridden by an environment variable with prefix
+# PRESSLINE_ and "__" as nested delimiter, e.g. PRESSLINE_SIMULATOR__RPM=60.
+# All numbers are illustrative simulation defaults, not specifications of any
+# real machine.
+
+log_level: INFO
+
+database:
+  url: postgresql+asyncpg://pressline:pressline@localhost:5432/pressline
+  measurements_retention_days: 7
+  measurements_compress_after_days: 1
+
+simulator:
+  seed: 42
+  machine_code: PRESS01
+  stations: 36
+  rpm: 30
+  speed_factor: 1.0
+  opcua_endpoint: opc.tcp://0.0.0.0:4840/pressline/
+  control_port: 8100
+
+# Long-running data sources started by the ingest service. "type" is an entry
+# point name in the "pressline.adapters" group; a new source is a new package.
+adapters:
+  - type: opcua
+    name: press01-opcua
+    options:
+      endpoint: opc.tcp://localhost:4840/pressline/
+      machine_code: PRESS01
+      node_root: Press01
+
+spc:
+  baseline_subgroups: 25
+  station_window: 10
+  station_threshold_pct: 5.0
+
+ingest:
+  max_gap_revolutions: 1000
+
+web:
+  simulator_control_url: http://localhost:8100
+  display_timezone: Europe/Berlin

@@ -1,0 +1,13 @@
+.git
+.venv
+.mypy_cache
+.ruff_cache
+.pytest_cache
+.hypothesis
+tests
+docs
+test-results
+coverage.xml
+.coverage
+**/__pycache__
+PRD.md
