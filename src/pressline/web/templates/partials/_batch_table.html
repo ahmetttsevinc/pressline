@@ -1,0 +1,31 @@
+{% from "partials/_macros.html" import batch_state %}
+<div id="batch-table">
+{% if batches %}
+<div class="table-scroll">
+<table class="table" data-testid="batch-table">
+  <thead>
+    <tr>
+      <th scope="col">Batch number</th><th scope="col">State</th><th scope="col">Product</th><th scope="col">Machine</th>
+      <th scope="col" class="num">Planned</th><th scope="col">Created</th><th scope="col">Started</th><th scope="col">Completed</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for batch in batches %}
+    <tr data-testid="batch-row" data-batch-id="{{ batch.id }}" data-batch-number="{{ batch.batch_number }}">
+      <td class="nowrap"><a href="/batches/{{ batch.id }}" class="strong-link" data-testid="batch-link">{{ batch.batch_number }}</a></td>
+      <td>{{ batch_state(batch.state) }}</td>
+      <td class="nowrap">{{ product_codes.get(batch.product_id, "?") }}</td>
+      <td>{{ machine_codes.get(batch.machine_id, "?") }}</td>
+      <td class="num">{{ batch.planned_quantity | grouped }}</td>
+      <td class="nowrap">{{ dt(batch.created_at, false) }}</td>
+      <td class="nowrap">{{ dt(batch.started_at, false) }}</td>
+      <td class="nowrap">{{ dt(batch.completed_at, false) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="empty-state" data-testid="batch-table-empty">No batches{% if selected_state %} in state {{ selected_state.value }}{% endif %}.</p>
+{% endif %}
+</div>

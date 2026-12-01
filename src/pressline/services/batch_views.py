@@ -6,8 +6,8 @@ user may read them; the web layer enforces "logged in".
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Final
 
@@ -49,7 +49,8 @@ class BatchDetail:
     """Everything the batch detail page shows besides the charts.
 
     ``alarms`` are newest first and include acknowledged ones (batch history);
-    ``signatures`` are in chronological order.
+    ``signatures`` are in chronological order. ``acknowledged_by_names`` maps
+    the user id of every alarm acknowledgement to that user's full name.
     """
 
     batch: Batch
@@ -60,6 +61,7 @@ class BatchDetail:
     signatures: tuple[SignatureView, ...]
     alarms: tuple[Alarm, ...]
     open_high_alarm_count: int
+    acknowledged_by_names: Mapping[int, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,6 +111,7 @@ class BatchViewService:
         async with self._uow_factory() as uow:
             batch = found(await uow.batches.get(batch_id), f"batch {batch_id}")
             signatures = await uow.signatures.list_for_batch(batch.id)
+            alarms = tuple(await uow.alarms.list(batch_id=batch.id, limit=500))
             return BatchDetail(
                 batch=batch,
                 product=found(await uow.products.get(batch.product_id), "product"),
@@ -118,8 +121,9 @@ class BatchViewService:
                     await uow.users.get(batch.started_by) if batch.started_by is not None else None
                 ),
                 signatures=tuple([await _signature_view(uow, s) for s in signatures]),
-                alarms=tuple(await uow.alarms.list(batch_id=batch.id, limit=500)),
+                alarms=alarms,
                 open_high_alarm_count=await uow.alarms.count_open_high(batch.id),
+                acknowledged_by_names=await _acknowledger_names(uow, alarms),
             )
 
     async def spc_view(self, batch_id: int) -> SpcView:
@@ -183,6 +187,16 @@ class BatchViewService:
             return MeasurementPage(rows=page, next_after=None)
         last = page[-1]
         return MeasurementPage(rows=page, next_after=(last.ts, last.revolution_id, last.station))
+
+
+async def _acknowledger_names(uow: UnitOfWork, alarms: Sequence[Alarm]) -> dict[int, str]:
+    user_ids = {alarm.acknowledged_by for alarm in alarms if alarm.acknowledged_by is not None}
+    names: dict[int, str] = {}
+    for user_id in sorted(user_ids):
+        user = await uow.users.get(user_id)
+        if user is not None:
+            names[user_id] = user.full_name
+    return names
 
 
 async def _signature_view(uow: UnitOfWork, signature: Signature) -> SignatureView:

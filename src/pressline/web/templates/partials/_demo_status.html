@@ -1,0 +1,4 @@
+{% if message %}
+{% with level=level %}{% include "partials/_notice.html" %}{% endwith %}
+{% endif %}
+{% with oob=true %}{% include "partials/_demo_state.html" %}{% endwith %}

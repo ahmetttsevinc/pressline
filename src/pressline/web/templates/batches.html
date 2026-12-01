@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Batches{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div><p class="eyebrow">Production</p><h1>Batches</h1></div>
+  <form method="get" action="/batches" class="filter-form" data-testid="batch-filter">
+    <label for="state-filter">State</label>
+    <select id="state-filter" name="state" data-autosubmit data-testid="batch-state-filter">
+      <option value="">All states</option>
+      {% for option in states %}<option value="{{ option.value }}"{% if selected_state == option %} selected{% endif %}>{{ option.value }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="btn btn-ghost btn-small" data-testid="batch-filter-apply">Filter</button>
+  </form>
+</div>
+<div class="layout-main-side{% if not can_plan %} layout-single{% endif %}">
+  <section class="card" aria-label="Batch list">
+    {% include "partials/_batch_table.html" %}
+  </section>
+  {% if can_plan %}
+  <aside class="card" aria-labelledby="new-batch-title">
+    <h2 class="card-title" id="new-batch-title">New batch</h2>
+    <p class="card-sub">The batch starts as PLANNED. Start it on its detail page.</p>
+    {% include "partials/_batch_form.html" %}
+  </aside>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,11 @@
+{% macro batch_state(state) -%}
+<span class="state-badge state-{{ state.value | lower }}" data-testid="batch-state" data-state="{{ state.value }}">{{ state.value }}</span>
+{%- endmacro %}
+
+{% macro field_error(errors, name) -%}
+{% if errors.get(name) %}<p class="field-error" id="{{ name }}-error" data-testid="error-{{ name | replace('_', '-') }}">{{ errors[name] }}</p>{% endif %}
+{%- endmacro %}
+
+{% macro invalid(errors, name) -%}
+{% if errors.get(name) %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}
+{%- endmacro %}

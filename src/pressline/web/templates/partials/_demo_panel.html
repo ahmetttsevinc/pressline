@@ -1,0 +1,41 @@
+<details class="card demo-panel" open data-testid="demo-panel">
+  <summary class="demo-summary" data-testid="demo-panel-toggle">
+    <span class="card-title">Demo control panel</span>
+    <span class="card-sub">Disturb the simulated press and watch the platform react.</span>
+  </summary>
+  <div class="demo-body">
+    <div id="demo-state" class="demo-state" data-testid="demo-state" hx-get="/partials/demo" hx-trigger="load" hx-swap="outerHTML" aria-live="polite">
+      <p class="muted small">Reading the simulator state...</p>
+    </div>
+    <div id="demo-message" class="demo-message" data-testid="demo-message" aria-live="polite"></div>
+    <ul class="fault-list">
+      {% for preset in demo_presets %}
+      <li class="fault-item">
+        <form method="post" action="/demo/faults" hx-post="/demo/faults" hx-target="#demo-message" hx-swap="innerHTML" hx-disabled-elt="find button">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="fault" value="{{ preset.key }}">
+          <button type="submit" class="btn btn-secondary btn-block" data-testid="demo-fault-{{ preset.key | replace('_', '-') }}">{{ preset.label }}</button>
+        </form>
+        <p class="fault-hint">{{ preset.expectation }}</p>
+      </li>
+      {% endfor %}
+      <li class="fault-item">
+        <form method="post" action="/demo/faults/clear" hx-post="/demo/faults/clear" hx-target="#demo-message" hx-swap="innerHTML" hx-disabled-elt="find button">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="btn btn-ghost btn-block" data-testid="demo-clear-faults">Clear all faults</button>
+        </form>
+        <p class="fault-hint">Removes every active fault and resets a FAULT trip. Open alarms stay until acknowledged.</p>
+      </li>
+    </ul>
+    <form method="post" action="/demo/speed" hx-post="/demo/speed" hx-target="#demo-message" hx-swap="innerHTML" class="speed-form" hx-disabled-elt="find button">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label for="demo-speed">Turret speed</label>
+      <div class="speed-row">
+        <input id="demo-speed" name="rpm" type="range" min="10" max="100" step="5" value="{{ default_rpm | int }}" data-range-output="demo-speed-value" data-testid="demo-speed-slider">
+        <output id="demo-speed-value" for="demo-speed" class="num" data-testid="demo-speed-value">{{ default_rpm | int }} rpm</output>
+        <button type="submit" class="btn btn-secondary btn-small" data-testid="demo-speed-apply">Apply</button>
+      </div>
+      <p class="fault-hint">10 to 100 rpm. Faster turret, more revolutions per minute: alarms appear sooner.</p>
+    </form>
+  </div>
+</details>

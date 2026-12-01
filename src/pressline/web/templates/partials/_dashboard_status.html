@@ -1,0 +1,35 @@
+{% set kpis = view.kpis %}
+<div id="dashboard-kpis" class="kpi-row" data-testid="dashboard-kpis"
+     hx-get="/partials/kpis" hx-trigger="pressline:kpis from:body, alarms-changed from:body" hx-swap="outerHTML">
+  <section class="tile tile-batch" aria-labelledby="batch-tile-label">
+    <h2 class="tile-label" id="batch-tile-label">Current batch</h2>
+    {% if view.batch %}
+    <p class="tile-value tile-value-text"><a href="/batches/{{ view.batch.id }}" data-testid="current-batch-link">{{ view.batch.batch_number }}</a></p>
+    <p class="tile-sub" data-testid="current-product">{{ view.product.code }} <span class="tile-sep" aria-hidden="true">/</span> started {{ dt(view.batch.started_at, false) }}</p>
+    {% else %}
+    <p class="tile-value tile-value-text muted" data-testid="current-batch-none">No running batch</p>
+    <p class="tile-sub"><a href="/batches">Plan or start a batch</a></p>
+    {% endif %}
+  </section>
+  <section class="tile" aria-labelledby="kpi-tablets-label">
+    <h2 class="tile-label" id="kpi-tablets-label">Tablets this batch</h2>
+    <p class="tile-value num" data-testid="kpi-tablets" data-value="{{ kpis.tablet_count }}">{{ kpis.tablet_count | grouped }}</p>
+    {% if view.batch %}<p class="tile-sub">of {{ view.batch.planned_quantity | grouped }} planned</p>{% endif %}
+  </section>
+  <section class="tile" aria-labelledby="kpi-weight-label">
+    <h2 class="tile-label" id="kpi-weight-label">Mean weight</h2>
+    <p class="tile-value num"><span data-testid="kpi-mean-weight">{{ kpis.mean_weight_mg | num(2) }}</span>{% if kpis.mean_weight_mg is not none %}<span class="unit">mg</span>{% endif %}</p>
+    {% if view.product %}<p class="tile-sub">target {{ view.product.target_weight_mg | num(1) }} mg</p>{% endif %}
+  </section>
+  {% set cpk_grade = grade(kpis.cpk) %}
+  <section class="tile tile-grade grade-{{ cpk_grade.value }}" aria-labelledby="kpi-cpk-label">
+    <h2 class="tile-label" id="kpi-cpk-label">Cpk so far</h2>
+    <p class="tile-value num" data-testid="kpi-cpk" data-grade="{{ cpk_grade.value }}">{{ kpis.cpk | num(2) }}</p>
+    <p class="tile-sub grade-label">{{ grade_label(cpk_grade) }}</p>
+  </section>
+  <section class="tile{% if kpis.open_alarm_count %} tile-alert{% endif %}" aria-labelledby="kpi-alarms-label">
+    <h2 class="tile-label" id="kpi-alarms-label">Open alarms</h2>
+    <p class="tile-value num" data-testid="kpi-open-alarms">{{ kpis.open_alarm_count }}</p>
+    <p class="tile-sub">{{ "need acknowledgement" if kpis.open_alarm_count else "all acknowledged" }}</p>
+  </section>
+</div>

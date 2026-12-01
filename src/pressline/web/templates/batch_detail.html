@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% from "partials/_macros.html" import batch_state %}
+{% block title %}Batch {{ batch.batch_number }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <p class="eyebrow"><a href="/batches">Batches</a> / {{ detail.product.code }} on {{ detail.machine.code }}</p>
+    <h1 class="batch-title"><span data-testid="batch-title">{{ batch.batch_number }}</span> {{ batch_state(batch.state) }}</h1>
+  </div>
+  <div class="header-actions">
+    {% if can_start %}
+    <form method="post" action="/batches/{{ batch.id }}/start" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn btn-primary" data-testid="batch-start-button">Start batch</button>
+    </form>
+    {% endif %}
+    {% if can_complete %}
+    <form method="post" action="/batches/{{ batch.id }}/complete" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn btn-primary" data-testid="batch-complete-button">Complete batch</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<dl class="fact-bar" data-testid="batch-facts">
+  <div><dt>Product</dt><dd>{{ detail.product.code }} <span class="muted">{{ detail.product.name }}</span></dd></div>
+  <div><dt>Planned</dt><dd class="num">{{ batch.planned_quantity | grouped }}</dd></div>
+  <div><dt>Created</dt><dd>{{ dt(batch.created_at, false) }} <span class="muted">by {{ detail.created_by.full_name }}</span></dd></div>
+  <div><dt>Started</dt><dd>{{ dt(batch.started_at, false) }}{% if detail.started_by %} <span class="muted">by {{ detail.started_by.full_name }}</span>{% endif %}</dd></div>
+  <div><dt>Completed</dt><dd>{{ dt(batch.completed_at, false) }}</dd></div>
+  <div><dt>Decided</dt><dd>{{ dt(batch.decided_at, false) }}</dd></div>
+</dl>
+
+<section class="cap-row" aria-label="Process statistics">
+  <div class="tile">
+    <h2 class="tile-label">Revolutions</h2>
+    <p class="tile-value num" data-testid="batch-revolutions">{{ spc.revolution_count | grouped }}</p>
+    <p class="tile-sub">{{ spc.tablet_count | grouped }} tablets</p>
+  </div>
+  <div class="tile">
+    <h2 class="tile-label">Mean weight</h2>
+    <p class="tile-value num"><span data-testid="batch-mean-weight">{{ (spc.weight_summary.mean if spc.weight_summary else none) | num(2) }}</span>{% if spc.weight_summary %}<span class="unit">mg</span>{% endif %}</p>
+    <p class="tile-sub">s = {{ (spc.weight_summary.std if spc.weight_summary else none) | num(3) }} mg</p>
+  </div>
+  {% for tile in tiles %}
+  <div class="tile tile-grade grade-{{ tile.grade.value }}" data-testid="cap-tile-{{ tile.key }}" data-grade="{{ tile.grade.value }}">
+    <h2 class="tile-label">{{ tile.label }}</h2>
+    <p class="tile-value num" data-testid="cap-value-{{ tile.key }}">{{ tile.value | num(2) }}</p>
+    <p class="tile-sub grade-label" data-testid="cap-grade-{{ tile.key }}">{{ tile.grade_label }}</p>
+    <p class="tile-foot">{{ tile.description }}</p>
+  </div>
+  {% endfor %}
+</section>
+
+<section class="chart-grid" aria-label="Control charts">
+  {% if spc.limits %}
+  <div class="card chart-card">
+    <header class="card-header">
+      <div>
+        <h2 class="card-title">X-bar chart</h2>
+        <p class="card-sub">Subgroup mean weight (mg), n = {{ spc.limits.n }}. CL {{ spc.limits.center | num(2) }}, UCL {{ spc.limits.ucl_x | num(2) }}, LCL {{ spc.limits.lcl_x | num(2) }}.</p>
+      </div>
+      <ul class="legend" aria-label="Legend">
+        <li><span class="swatch swatch-series" aria-hidden="true"></span>Mean</li>
+        <li><span class="swatch swatch-reference" aria-hidden="true"></span>CL</li>
+        <li><span class="swatch swatch-control" aria-hidden="true"></span>UCL / LCL</li>
+        <li><span class="swatch swatch-critical swatch-dot" aria-hidden="true"></span>Beyond limits</li>
+      </ul>
+    </header>
+    <div class="chart-box"><canvas id="xbar-chart" data-testid="xbar-chart" role="img" aria-label="X-bar control chart of subgroup mean weights with center line and control limits"></canvas></div>
+  </div>
+  <div class="card chart-card">
+    <header class="card-header">
+      <div>
+        <h2 class="card-title">S chart</h2>
+        <p class="card-sub">Subgroup standard deviation (mg). CL {{ spc.limits.s_bar | num(3) }}, UCL {{ spc.limits.ucl_s | num(3) }}, LCL {{ spc.limits.lcl_s | num(3) }}.</p>
+      </div>
+      <ul class="legend" aria-label="Legend">
+        <li><span class="swatch swatch-series" aria-hidden="true"></span>Std dev</li>
+        <li><span class="swatch swatch-reference" aria-hidden="true"></span>CL</li>
+        <li><span class="swatch swatch-control" aria-hidden="true"></span>UCL / LCL</li>
+      </ul>
+    </header>
+    <div class="chart-box"><canvas id="s-chart" data-testid="s-chart" role="img" aria-label="S control chart of subgroup standard deviations with center line and control limits"></canvas></div>
+  </div>
+  {% else %}
+  <div class="card baseline-card" data-testid="baseline-placeholder">
+    <h2 class="card-title">Control charts</h2>
+    <p class="baseline-text">Baseline: <strong class="num" data-testid="baseline-progress">{{ spc.baseline.available }} of {{ spc.baseline.required }}</strong> subgroups.</p>
+    <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="{{ spc.baseline.required }}" aria-valuenow="{{ spc.baseline.available }}" aria-label="Baseline progress">
+      <span class="progress-fill" data-progress="{{ (100 * spc.baseline.available / spc.baseline.required) | round | int }}"></span>
+    </div>
+    <p class="muted small">Control limits and capability indices are computed once the first {{ spc.baseline.required }} revolutions (subgroups) of the batch are stored.</p>
+  </div>
+  {% endif %}
+</section>
+
+<section class="card" aria-labelledby="heatmap-title" data-testid="heatmap-card">
+  <header class="card-header">
+    <div>
+      <h2 class="card-title" id="heatmap-title">Main force per station</h2>
+      <p class="card-sub">Mean main force over the batch and deviation from the turret mean{% if turret_mean %} ({{ turret_mean | num(2) }} kN){% endif %}.</p>
+    </div>
+    <ul class="legend heat-legend" aria-label="Colour scale">
+      <li><span class="swatch heat-m3" aria-hidden="true"></span>&le; -5 %</li>
+      <li><span class="swatch heat-m2" aria-hidden="true"></span>-2.5 %</li>
+      <li><span class="swatch heat-m1" aria-hidden="true"></span>-1 %</li>
+      <li><span class="swatch heat-0" aria-hidden="true"></span>&plusmn;1 %</li>
+      <li><span class="swatch heat-p1" aria-hidden="true"></span>+1 %</li>
+      <li><span class="swatch heat-p2" aria-hidden="true"></span>+2.5 %</li>
+      <li><span class="swatch heat-p3" aria-hidden="true"></span>&ge; +5 %</li>
+    </ul>
+  </header>
+  {% if heat_rows %}
+  <table class="heatmap" data-testid="heatmap">
+    <caption class="visually-hidden">Mean main force in kN and deviation from the turret mean per station</caption>
+    <tbody>
+      {% for row in heat_rows %}
+      <tr>
+        {% for cell in row %}
+        <td class="heat-cell {{ cell.css_class }}" data-testid="heatmap-cell" data-station="{{ cell.station }}" data-deviation="{{ cell.deviation_pct | num(2) }}">
+          <span class="heat-station">S{{ cell.station }}</span>
+          <span class="heat-value num">{{ cell.mean_kn | num(2) }}</span>
+          <span class="heat-dev num">{{ cell.deviation_pct | num(1, signed=true) }} %</span>
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty-state" data-testid="heatmap-empty">No measurements stored for this batch yet.</p>
+  {% endif %}
+</section>
+
+<div class="layout-main-side">
+  {% include "partials/_batch_alarms.html" %}
+  <div class="side-stack">
+    <section class="card" aria-labelledby="signatures-title" data-testid="signatures">
+      <h2 class="card-title" id="signatures-title">Electronic signatures</h2>
+      {% if detail.signatures %}
+      <ol class="signature-list">
+        {% for view in detail.signatures %}
+        {% set sig = view.signature %}
+        <li class="signature" data-testid="signature" data-meaning="{{ sig.meaning.value }}">
+          <p class="signature-head">
+            <span class="meaning meaning-{{ sig.meaning.value | lower }}" data-testid="signature-meaning">{{ sig.meaning.value }}</span>
+            <span class="signature-signer" data-testid="signature-signer">{{ view.signer_full_name }}</span>
+            <span class="muted">({{ view.signer_username }})</span>
+          </p>
+          <p class="signature-reason" data-testid="signature-reason">{{ sig.reason }}</p>
+          <p class="signature-time" data-testid="signature-time">Signed {{ dt(sig.signed_at) }}
+            <span class="muted">/ UTC {{ sig.signed_at.astimezone(utc).strftime("%Y-%m-%d %H:%M:%S") }}</span></p>
+          <p class="muted small">Audit entry #{{ sig.audit_log_id }}. Signed with username and password re-entered at signing.</p>
+        </li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      <p class="empty-state" data-testid="signatures-empty">No signature yet. A COMPLETED batch is released or rejected by QA.</p>
+      {% endif %}
+    </section>
+
+    {% include "partials/_sign_form.html" %}
+    {% include "partials/_csv_report.html" %}
+  </div>
+</div>
+{% if spc.limits %}<script type="application/json" id="spc-config">{{ chart_config | safe }}</script>{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if spc.limits %}
+<script src="/static/vendor/chart.umd.min.js?v={{ static_version }}" defer></script>
+<script src="/static/js/charts.js?v={{ static_version }}" defer></script>
+<script src="/static/js/batch.js?v={{ static_version }}" defer></script>
+{% endif %}
+{% endblock %}

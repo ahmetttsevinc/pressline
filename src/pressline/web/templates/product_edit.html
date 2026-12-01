@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ product.code }}{% endblock %}
+{% block content %}
+<div class="page-header"><div><p class="eyebrow"><a href="/products">Products</a></p><h1>Edit {{ product.code }}</h1></div></div>
+<section class="card" aria-label="Edit product">
+  <form method="post" action="/products/{{ product.id }}" class="stack" data-testid="edit-product-form" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% with prefix="edit" %}{% include "partials/_product_fields.html" %}{% endwith %}
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary" data-testid="product-submit">Save changes</button>
+      <a class="btn btn-ghost" href="/products" data-testid="product-cancel">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

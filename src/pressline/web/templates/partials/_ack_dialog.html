@@ -1,0 +1,7 @@
+<dialog class="dialog" data-testid="ack-dialog" data-autoshow aria-labelledby="ack-dialog-title">
+  <header class="dialog-header">
+    <h2 id="ack-dialog-title" class="dialog-title">Acknowledge alarm</h2>
+    <button type="button" class="dialog-close" data-dialog-close aria-label="Close dialog">&times;</button>
+  </header>
+  {% with in_dialog=true %}{% include "partials/_ack_form.html" %}{% endwith %}
+</dialog>

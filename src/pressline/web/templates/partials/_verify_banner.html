@@ -1,0 +1,15 @@
+<div id="verify-result" aria-live="polite">
+{% if verification %}
+{% if verification.ok %}
+<div class="banner banner-ok" role="status" data-testid="verify-banner" data-ok="true">
+  <strong data-testid="verify-banner-text">Chain intact: {{ verification.checked }} entries verified</strong>
+  <span class="banner-sub">Every entry's SHA-256 hash matches its content and its predecessor.</span>
+</div>
+{% else %}
+<div class="banner banner-broken" role="alert" data-testid="verify-banner" data-ok="false">
+  <strong data-testid="verify-banner-text">Chain broken at entry #{{ verification.first_broken_id }}</strong>
+  <span class="banner-sub" data-testid="verify-banner-reason">{{ verification.reason | sentence }} {{ verification.checked }} entries checked before the break.</span>
+</div>
+{% endif %}
+{% endif %}
+</div>

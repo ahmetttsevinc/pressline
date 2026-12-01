@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "partials/_macros.html" import field_error %}
+{% block title %}Admin{% endblock %}
+{% block content %}
+<div class="page-header"><div><p class="eyebrow">Administration</p><h1>Users and API keys</h1></div></div>
+<div class="layout-main-side">
+  <section class="card" aria-labelledby="users-title" data-testid="users">
+    <h2 class="card-title" id="users-title">Users</h2>
+    <table class="table" data-testid="user-table">
+      <thead><tr><th scope="col">Username</th><th scope="col">Full name</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
+      <tbody>
+        {% for account in users %}
+        <tr data-testid="user-row" data-username="{{ account.username }}">
+          <td><code>{{ account.username }}</code></td>
+          <td>{{ account.full_name }}</td>
+          <td><span class="role-badge role-{{ account.role.value }}">{{ account.role.value }}</span></td>
+          <td>{% if account.is_active %}<span class="state-badge state-released" data-testid="user-status">ACTIVE</span>{% else %}<span class="state-badge state-idle" data-testid="user-status">INACTIVE</span>{% endif %}</td>
+          <td class="nowrap">{{ dt(account.created_at, false) }}</td>
+          <td class="actions">
+            {% if account.is_active and account.id != user.id %}
+            <form method="post" action="/admin/users/{{ account.id }}/deactivate" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-danger btn-small" data-testid="user-deactivate">Deactivate</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  <aside class="card" aria-labelledby="new-user-title">
+    <h2 class="card-title" id="new-user-title">New user</h2>
+    {% if user_errors.get("form") %}<p class="form-alert" role="alert" data-testid="user-form-error">{{ user_errors["form"] }}</p>{% endif %}
+    <form method="post" action="/admin/users" class="stack" data-testid="new-user-form" autocomplete="off" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="field">
+        <label for="user-username">Username</label>
+        <input id="user-username" name="username" type="text" required maxlength="64" value="{{ user_form.username }}" data-testid="user-username">
+      </div>
+      <div class="field">
+        <label for="user-full-name">Full name</label>
+        <input id="user-full-name" name="full_name" type="text" required maxlength="120" value="{{ user_form.full_name }}" data-testid="user-full-name">
+      </div>
+      <div class="field">
+        <label for="user-password">Initial password <span class="muted">(at least 8 characters)</span></label>
+        <input id="user-password" name="password" type="password" required autocomplete="new-password" data-testid="user-password">
+      </div>
+      <div class="field">
+        <label for="user-role">Role</label>
+        <select id="user-role" name="role" data-testid="user-role">
+          {% for role in roles %}<option value="{{ role.value }}"{% if user_form.role == role.value %} selected{% endif %}>{{ role.value }}</option>{% endfor %}
+        </select>
+        {{ field_error(user_errors, "role") }}
+      </div>
+      <button type="submit" class="btn btn-primary" data-testid="user-submit">Create user</button>
+    </form>
+  </aside>
+</div>
+{% include "partials/_api_keys.html" %}
+{% endblock %}

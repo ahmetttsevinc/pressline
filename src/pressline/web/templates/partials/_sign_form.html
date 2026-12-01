@@ -1,0 +1,40 @@
+<section id="sign-card" class="card" aria-labelledby="sign-title" data-testid="sign-card">
+  <h2 class="card-title" id="sign-title">Sign decision</h2>
+  {% if can_sign %}
+  <p class="card-sub">Release or reject this batch. Re-enter your username and password: they are the two components of your electronic signature.</p>
+  {% if detail.open_high_alarm_count %}
+  <p class="inline-warning">Release is blocked while {{ detail.open_high_alarm_count }} HIGH alarm(s) are open. Rejecting is always possible.</p>
+  {% endif %}
+  {% if sign_error %}<p class="form-alert" role="alert" data-testid="sign-error">{{ sign_error }}</p>{% endif %}
+  <form method="post" action="/batches/{{ batch.id }}/sign" hx-post="/batches/{{ batch.id }}/sign" hx-target="#sign-card" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" class="stack" data-testid="sign-form" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <fieldset class="meaning-choice">
+      <legend>Decision</legend>
+      <label class="radio"><input type="radio" name="meaning" value="RELEASED"{% if sign_form.meaning == "RELEASED" %} checked{% endif %} data-testid="sign-meaning-released"> RELEASED</label>
+      <label class="radio"><input type="radio" name="meaning" value="REJECTED"{% if sign_form.meaning == "REJECTED" %} checked{% endif %} data-testid="sign-meaning-rejected"> REJECTED</label>
+    </fieldset>
+    <div class="field">
+      <label for="sign-reason">Reason <span class="muted">(at least 10 characters)</span></label>
+      <textarea id="sign-reason" name="reason" rows="3" minlength="10" maxlength="2000" required data-testid="sign-reason">{{ sign_form.reason }}</textarea>
+    </div>
+    <div class="field-pair">
+      <div class="field">
+        <label for="sign-username">Username</label>
+        <input id="sign-username" name="username" type="text" autocomplete="username" required value="{{ sign_form.username }}" data-testid="sign-username">
+      </div>
+      <div class="field">
+        <label for="sign-password">Password</label>
+        <input id="sign-password" name="password" type="password" autocomplete="current-password" required data-testid="sign-password">
+      </div>
+    </div>
+    <p class="field-help">By signing you confirm the decision under your name. The signature, its meaning and reason are linked to an audit trail entry.</p>
+    <button type="submit" class="btn btn-primary" data-testid="sign-submit">Sign decision</button>
+  </form>
+  {% elif batch.state.value == "COMPLETED" %}
+  <p class="muted" data-testid="sign-unavailable">Awaiting the QA decision. Only users with role QA can sign; {{ user.full_name }} has role {{ user.role.value }}.</p>
+  {% elif batch.state.value in ("RELEASED", "REJECTED") %}
+  <p class="muted" data-testid="sign-decided">Decided: this batch is {{ batch.state.value }}.</p>
+  {% else %}
+  <p class="muted" data-testid="sign-not-yet">The batch can be signed once it is COMPLETED.</p>
+  {% endif %}
+</section>

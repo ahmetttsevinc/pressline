@@ -14,8 +14,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 COPY README.md ./
 COPY src ./src
+# --reinstall-package: never reuse a cached wheel of the project itself, which
+# the cache mount would otherwise serve after source-only changes.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-editable
+    uv sync --frozen --no-dev --no-editable --reinstall-package pressline
 
 
 FROM python:3.12-slim-bookworm AS runtime

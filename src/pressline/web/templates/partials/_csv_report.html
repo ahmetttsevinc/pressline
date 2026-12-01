@@ -1,0 +1,54 @@
+<section id="csv-card" class="card" aria-labelledby="csv-title" data-testid="csv-card">
+  <h2 class="card-title" id="csv-title">CSV import</h2>
+  {% if can_import %}
+  <p class="card-sub">Import historical revolutions into this batch (at most {{ max_upload_mb }} MB). A revolution is imported completely or not at all.</p>
+  <form method="post" action="/batches/{{ batch.id }}/import" enctype="multipart/form-data" hx-post="/batches/{{ batch.id }}/import" hx-encoding="multipart/form-data" hx-target="#csv-card" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" class="stack" data-testid="csv-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field">
+      <label for="csv-file">CSV file</label>
+      <input id="csv-file" name="file" type="file" accept=".csv,text/csv" required data-testid="csv-file">
+    </div>
+    <button type="submit" class="btn btn-secondary" data-testid="csv-submit">Import file</button>
+  </form>
+  <p class="small">Sample files:
+    {% for name, label in sample_files %}<a href="/static/samples/{{ name }}" download data-testid="csv-sample-{{ loop.index }}">{{ name }}</a> <span class="muted">({{ label }})</span>{% if not loop.last %}, {% endif %}{% endfor %}
+  </p>
+  {% else %}
+  <p class="muted" data-testid="csv-unavailable">{% if batch.state.value in ("RELEASED", "REJECTED") %}A decided batch accepts no more data.{% else %}Importing needs role operator or admin.{% endif %}</p>
+  {% endif %}
+
+  <div class="csv-result" aria-live="polite" data-testid="csv-result">
+    {% if csv_error %}
+    <p class="form-alert" role="alert" data-testid="csv-error">{{ csv_error }}</p>
+    {% elif csv_outcome %}
+    {% set report = csv_outcome.report %}
+    <div class="csv-report" data-testid="csv-report">
+      <p class="csv-file-name"><code>{{ csv_outcome.file_name }}</code> <span class="muted">sha256 {{ csv_outcome.sha256[:12] }}</span></p>
+      <dl class="report-counts">
+        <div><dt>Rows</dt><dd class="num" data-testid="csv-rows-total">{{ report.rows_total }}</dd></div>
+        <div class="count-ok"><dt>Rows ok</dt><dd class="num" data-testid="csv-rows-ok">{{ report.rows_ok }}</dd></div>
+        <div class="count-bad"><dt>Rows rejected</dt><dd class="num" data-testid="csv-rows-rejected">{{ report.rows_rejected }}</dd></div>
+        <div><dt>Revolutions imported</dt><dd class="num" data-testid="csv-revolutions-accepted">{{ csv_counts.accepted }}</dd></div>
+        <div><dt>Duplicates</dt><dd class="num" data-testid="csv-revolutions-duplicate">{{ csv_counts.duplicate }}</dd></div>
+      </dl>
+      {% if report.errors %}
+      <table class="table compact" data-testid="csv-errors">
+        <thead><tr><th scope="col" class="num">Line</th><th scope="col">Reason</th></tr></thead>
+        <tbody>
+          {% for error in report.errors %}
+          <tr data-testid="csv-error-row" data-line="{{ error.line_number }}"><td class="num" data-testid="csv-error-line">{{ error.line_number }}</td><td data-testid="csv-error-reason">{{ error.reason }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+      {% if report.rejected_revolutions %}
+      <p class="small">Revolutions not imported: {% for rev in report.rejected_revolutions %}<code>{{ rev.machine_code }}/{{ rev.revolution_id }}</code> ({{ rev.row_count }} rows){% if not loop.last %}, {% endif %}{% endfor %}.</p>
+      {% endif %}
+      {% for result in csv_rejected_by_pipeline %}
+      <p class="small" data-testid="csv-pipeline-rejection">Revolution {{ result.revolution_id }} rejected by validation: {{ result.reason }}</p>
+      {% endfor %}
+      <p class="small"><a href="/batches/{{ batch.id }}" data-testid="csv-reload">Reload the batch</a> to see the imported data in the charts.</p>
+    </div>
+    {% endif %}
+  </div>
+</section>

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Acknowledge alarm{% endblock %}
+{% block content %}
+<div class="page-header"><div><p class="eyebrow">Alarm {{ alarm.id }}</p><h1>Acknowledge alarm</h1></div></div>
+<section class="card narrow-card" data-testid="ack-page">
+  {% include "partials/_ack_form.html" %}
+  <p class="small"><a href="{{ next_url }}" data-testid="ack-back">Back</a></p>
+</section>
+{% endblock %}

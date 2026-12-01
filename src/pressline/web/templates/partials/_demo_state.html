@@ -1,0 +1,21 @@
+<div id="demo-state" class="demo-state" data-testid="demo-state" hx-get="/partials/demo" hx-trigger="every 10s" hx-swap="outerHTML"{% if oob %} hx-swap-oob="true"{% endif %} aria-live="polite">
+  {% if simulator %}
+  <dl class="demo-facts">
+    <div><dt>Simulator</dt><dd><span class="state-badge state-{{ simulator.state | lower }}" data-testid="demo-machine-state">{{ simulator.state }}</span></dd></div>
+    <div><dt>Speed</dt><dd class="num" data-testid="demo-rpm">{{ simulator.rpm | num(0) }} rpm</dd></div>
+    <div><dt>Revolution</dt><dd class="num">{{ simulator.revolution_id if simulator.revolution_id is not none else "-" }}</dd></div>
+  </dl>
+  <p class="demo-faults-title">Active faults</p>
+  {% if simulator.faults %}
+  <ul class="active-faults" data-testid="demo-active-faults">
+    {% for fault in simulator.faults %}
+    <li data-testid="demo-active-fault" data-fault-type="{{ fault.type }}"><code>{{ fault.type }}</code>{% if fault.params.station is defined %} station {{ fault.params.station }}{% endif %} <span class="muted">for {{ fault.revolutions_applied }} rev</span></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted small" data-testid="demo-no-faults">None. The press runs normally.</p>
+  {% endif %}
+  {% else %}
+  <p class="form-alert" data-testid="demo-unreachable">The simulator cannot be reached right now.</p>
+  {% endif %}
+</div>

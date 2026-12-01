@@ -1,0 +1,37 @@
+<section id="open-alarms" class="card alarms-card" data-testid="open-alarms" aria-labelledby="open-alarms-title"
+         hx-get="/partials/alarms" hx-trigger="pressline:alarms from:body, alarms-changed from:body" hx-swap="outerHTML">
+  <header class="card-header">
+    <h2 class="card-title" id="open-alarms-title" tabindex="-1">Open alarms <span class="count-badge" data-testid="open-alarm-count">{{ view.kpis.open_alarm_count }}</span></h2>
+    <p class="card-sub">Most severe first. {% if not can_ack %}Acknowledging needs role operator or QA.{% endif %}</p>
+  </header>
+  {% if alarms %}
+  <table class="table alarm-table" data-testid="open-alarm-list">
+    <thead>
+      <tr><th scope="col">Severity</th><th scope="col">Alarm</th><th scope="col" class="num">Station</th><th scope="col">Message</th><th scope="col">Raised</th>{% if can_ack %}<th scope="col"><span class="visually-hidden">Action</span></th>{% endif %}</tr>
+    </thead>
+    <tbody>
+      {% for alarm in alarms %}
+      <tr data-testid="alarm-row" data-alarm-id="{{ alarm.id }}" data-alarm-code="{{ alarm.code.value }}" data-station="{{ alarm.station if alarm.station is not none else '' }}" data-severity="{{ alarm.severity.value }}">
+        <td>{% include "partials/_severity.html" %}</td>
+        <td><code class="alarm-code" data-testid="alarm-code">{{ alarm.code.value }}</code></td>
+        <td class="num" data-testid="alarm-station">{{ alarm.station if alarm.station is not none else "all" }}</td>
+        <td class="alarm-message" data-testid="alarm-message">{{ alarm.message }}</td>
+        <td class="nowrap">{{ dt(alarm.raised_at) }}</td>
+        {% if can_ack %}
+        <td class="actions">
+          <a class="btn btn-secondary btn-small" href="/alarms/{{ alarm.id }}/acknowledge?next=/"
+             hx-get="/alarms/{{ alarm.id }}/acknowledge?next=/" hx-target="#dialog-host" hx-swap="innerHTML"
+             data-testid="alarm-ack-button" data-alarm-id="{{ alarm.id }}">Acknowledge</a>
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if view.kpis.open_alarm_count > alarms | length %}
+  <p class="table-foot muted">Showing the {{ alarms | length }} newest of {{ view.kpis.open_alarm_count }} open alarms.</p>
+  {% endif %}
+  {% else %}
+  <p class="empty-state" data-testid="open-alarms-empty">No open alarms. The press is running within its rules.</p>
+  {% endif %}
+</section>

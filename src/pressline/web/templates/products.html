@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Products{% endblock %}
+{% block content %}
+<div class="page-header"><div><p class="eyebrow">Master data</p><h1>Products</h1></div></div>
+<section class="card" aria-label="Product list">
+  <table class="table" data-testid="product-table">
+    <thead>
+      <tr>
+        <th scope="col">Code</th><th scope="col">Name</th>
+        <th scope="col" class="num">Target (mg)</th><th scope="col" class="num">LSL (mg)</th><th scope="col" class="num">USL (mg)</th>
+        <th scope="col" class="num">Main force (kN)</th><th scope="col" class="num">Ejection max (N)</th><th scope="col">Updated</th>
+        {% if can_edit %}<th scope="col"><span class="visually-hidden">Action</span></th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for product in products %}
+      <tr data-testid="product-row" data-product-code="{{ product.code }}">
+        <td><strong>{{ product.code }}</strong></td>
+        <td>{{ product.name }}</td>
+        <td class="num">{{ product.target_weight_mg | num(1) }}</td>
+        <td class="num">{{ product.weight_lsl_mg | num(1) }}</td>
+        <td class="num">{{ product.weight_usl_mg | num(1) }}</td>
+        <td class="num">{{ product.main_force_min_kn | num(1) }} to {{ product.main_force_max_kn | num(1) }}</td>
+        <td class="num">{{ product.ejection_force_max_n | num(0) }}</td>
+        <td class="nowrap">{{ dt(product.updated_at, false) }}</td>
+        {% if can_edit %}<td class="actions"><a class="btn btn-ghost btn-small" href="/products/{{ product.id }}/edit" data-testid="product-edit-link">Edit</a></td>{% endif %}
+      </tr>
+      {% else %}
+      <tr><td colspan="9" class="empty-state">No products yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% if can_edit %}
+<section class="card" aria-labelledby="new-product-title">
+  <h2 class="card-title" id="new-product-title">New product</h2>
+  <p class="card-sub">Specification limits must surround the target; force limits must be ordered. Every change is audited.</p>
+  <form method="post" action="/products" class="stack" data-testid="new-product-form" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% with prefix="new" %}{% include "partials/_product_fields.html" %}{% endwith %}
+    <div class="form-actions"><button type="submit" class="btn btn-primary" data-testid="product-submit">Create product</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

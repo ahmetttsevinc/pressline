@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Log in{% endblock %}
+{% block body_class %}login-body{% endblock %}
+{% block content %}
+<div class="login-layout">
+  <section class="login-intro" aria-labelledby="intro-title">
+    <p class="eyebrow">Rotary tablet press / PRESS01</p>
+    <h1 id="intro-title">Production data you can sign off.</h1>
+    <p class="login-lead">PressLine collects per-tablet measurements from a rotary tablet press, watches them with statistical process control, raises alarms and keeps a tamper-evident record of every decision.</p>
+    <ul class="login-points">
+      <li><span class="point-key">Ingest</span> OPC UA, CSV and REST into one time series store</li>
+      <li><span class="point-key">SPC</span> X-bar/S control charts, Cp/Cpk, Nelson rules, station analysis</li>
+      <li><span class="point-key">Records</span> hash-chained audit trail and electronic batch signatures</li>
+    </ul>
+  </section>
+
+  <section class="card login-card" aria-labelledby="login-title">
+    <h2 id="login-title" class="card-title">Log in</h2>
+    {% if error %}
+    <div class="form-alert" role="alert" data-testid="login-error">{{ error }}</div>
+    {% endif %}
+    <form method="post" action="/login" class="stack" data-testid="login-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="next" value="{{ next_url }}">
+      <div class="field">
+        <label for="login-username">Username</label>
+        <input id="login-username" name="username" type="text" autocomplete="username" required autofocus value="{{ username }}" data-testid="login-username">
+      </div>
+      <div class="field">
+        <label for="login-password">Password</label>
+        <input id="login-password" name="password" type="password" autocomplete="current-password" required data-testid="login-password">
+      </div>
+      <button type="submit" class="btn btn-primary btn-block" data-testid="login-submit">Log in</button>
+    </form>
+
+    {% if demo_mode %}
+    <div class="demo-accounts" data-testid="demo-accounts">
+      <h3 class="demo-accounts-title">Demo accounts</h3>
+      <p class="muted small">Public demo with published credentials. The operator runs batches, QA signs them (four-eyes principle).</p>
+      <table class="demo-accounts-table">
+        <thead><tr><th scope="col">Role</th><th scope="col">Username</th><th scope="col">Password</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
+        <tbody>
+          {% for account in [("Operator", "operator", "operator123!"), ("QA", "qa", "qa123456!")] %}
+          <tr data-testid="demo-account-{{ account[1] }}">
+            <td>{{ account[0] }}</td>
+            <td><code>{{ account[1] }}</code></td>
+            <td><code>{{ account[2] }}</code></td>
+            <td>
+              <form method="post" action="/login" class="inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="next" value="{{ next_url }}">
+                <input type="hidden" name="username" value="{{ account[1] }}">
+                <input type="hidden" name="password" value="{{ account[2] }}">
+                <button type="submit" class="btn btn-secondary btn-small" data-testid="demo-login-{{ account[1] }}">Log in as {{ account[0] }}</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

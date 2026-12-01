@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Audit trail{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div><p class="eyebrow">Records</p><h1>Audit trail</h1></div>
+  <div class="header-actions">
+    <a class="btn btn-primary" href="/audit/verify" hx-get="/audit/verify" hx-target="#verify-result" hx-swap="outerHTML" hx-disabled-elt="this" data-testid="verify-chain-button">Verify chain</a>
+  </div>
+</div>
+{% include "partials/_verify_banner.html" %}
+<section class="card" aria-label="Audit entries">
+  <form method="get" action="/audit" class="filter-form filter-form-wide" data-testid="audit-filter">
+    <div class="field-inline">
+      <label for="audit-entity-type">Entity type</label>
+      <select id="audit-entity-type" name="entity_type" data-testid="audit-filter-type">
+        <option value="">All</option>
+        {% for kind in entity_types %}<option value="{{ kind }}"{% if kind == entity_type %} selected{% endif %}>{{ kind }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field-inline">
+      <label for="audit-entity-id">Entity id</label>
+      <input id="audit-entity-id" name="entity_id" type="text" maxlength="100" value="{{ entity_id }}" class="num input-short" data-testid="audit-filter-id">
+    </div>
+    <button type="submit" class="btn btn-secondary btn-small" data-testid="audit-filter-apply">Filter</button>
+    {% if entity_type or entity_id or paged %}<a class="btn btn-ghost btn-small" href="/audit" data-testid="audit-filter-reset">Newest, unfiltered</a>{% endif %}
+  </form>
+  {% if rows %}
+  <table class="table audit-table" data-testid="audit-table">
+    <thead>
+      <tr><th scope="col" class="num">#</th><th scope="col">Time</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Entity</th><th scope="col">Payload</th><th scope="col">Hash</th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      {% set entry = row.entry %}
+      <tr data-testid="audit-row" data-entry-id="{{ entry.id }}" data-action="{{ entry.action }}" data-entity-type="{{ entry.entity_type }}" data-entity-id="{{ entry.entity_id }}">
+        <td class="num">{{ entry.id }}</td>
+        <td class="nowrap">{{ dt(entry.ts) }}</td>
+        <td>{{ entry.actor_label }}</td>
+        <td><code class="action-code" data-testid="audit-action">{{ entry.action }}</code></td>
+        <td class="nowrap"><a href="/audit?entity_type={{ entry.entity_type | urlencode }}&amp;entity_id={{ entry.entity_id | urlencode }}" data-testid="audit-entity-link">{{ entry.entity_type }} {{ entry.entity_id }}</a></td>
+        <td class="payload-cell">
+          <details class="payload">
+            <summary data-testid="audit-payload-summary">{{ row.summary }}</summary>
+            <pre data-testid="audit-payload">{{ row.pretty }}</pre>
+          </details>
+        </td>
+        <td><code class="hash" title="{{ entry.hash }}" data-testid="audit-hash">{{ row.short_hash }}</code></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty-state" data-testid="audit-empty">No audit entries match the filter.</p>
+  {% endif %}
+  <nav class="pager" aria-label="Audit pages">
+    {% if next_before %}
+    <a class="btn btn-secondary btn-small" href="/audit?{% if entity_type %}entity_type={{ entity_type | urlencode }}&amp;{% endif %}{% if entity_id %}entity_id={{ entity_id | urlencode }}&amp;{% endif %}before={{ next_before }}" data-testid="audit-older">Older entries</a>
+    {% else %}
+    <span class="muted small">Oldest entry reached.</span>
+    {% endif %}
+  </nav>
+</section>
+{% endblock %}

@@ -1,0 +1,25 @@
+<form method="post" action="/alarms/{{ alarm.id }}/acknowledge" hx-post="/alarms/{{ alarm.id }}/acknowledge" hx-target="#dialog-host" hx-swap="innerHTML" class="stack" data-testid="ack-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="next" value="{{ next_url }}">
+  <dl class="ack-facts">
+    <div><dt>Alarm</dt><dd><code data-testid="ack-alarm-code">{{ alarm.code.value }}</code> {% include "partials/_severity.html" %}</dd></div>
+    <div><dt>Station</dt><dd class="num">{{ alarm.station if alarm.station is not none else "all stations" }}</dd></div>
+    <div><dt>Raised</dt><dd>{{ dt(alarm.raised_at) }}</dd></div>
+  </dl>
+  <p class="ack-message">{{ alarm.message }}</p>
+  {% if alarm.state.value == "ACKNOWLEDGED" %}
+  <p class="form-alert" role="alert" data-testid="ack-error">This alarm has already been acknowledged.</p>
+  {% else %}
+  {% if error %}<p class="form-alert" role="alert" data-testid="ack-error">{{ error }}</p>{% endif %}
+  <div class="field">
+    <label for="ack-comment">Comment <span class="muted">(required, {{ min_length }} to {{ max_length }} characters)</span></label>
+    <textarea id="ack-comment" name="comment" rows="3" minlength="{{ min_length }}" maxlength="{{ max_length }}" required autofocus
+              aria-describedby="ack-comment-help"{% if error %} aria-invalid="true"{% endif %} data-testid="ack-comment">{{ comment }}</textarea>
+    <p id="ack-comment-help" class="field-help">What did you check or change? The comment is stored in the audit trail.</p>
+  </div>
+  {% endif %}
+  <div class="form-actions">
+    {% if alarm.state.value != "ACKNOWLEDGED" %}<button type="submit" class="btn btn-primary" data-testid="ack-submit">Acknowledge alarm</button>{% endif %}
+    {% if in_dialog is defined and in_dialog %}<button type="button" class="btn btn-ghost" data-dialog-close data-testid="ack-cancel">Cancel</button>{% endif %}
+  </div>
+</form>

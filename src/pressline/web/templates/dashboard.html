@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Live dashboard{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <p class="eyebrow">Live dashboard</p>
+    <h1 data-testid="dashboard-title">{{ view.machine.name }} <span class="muted code-tag">{{ view.machine.code }}</span></h1>
+  </div>
+  <div class="live-meta" aria-live="polite">
+    <span class="connection" data-testid="connection-status" data-state="connecting" id="connection-status">
+      <span class="connection-dot" aria-hidden="true"></span>
+      <span class="connection-label" id="connection-label">Connecting</span>
+    </span>
+    <span class="last-update">Last update
+      <span id="last-update" data-testid="last-update">{% if last_ts %}{{ dt(last_ts) }}{% else %}<span class="muted">none yet</span>{% endif %}</span>
+    </span>
+  </div>
+</div>
+
+{% if demo_mode %}
+<section class="welcome card" data-testid="welcome-banner" data-welcome hidden aria-labelledby="welcome-title">
+  <div class="welcome-body">
+    <h2 id="welcome-title" class="welcome-title">New here? Three steps through the demo</h2>
+    <ol class="welcome-steps">
+      <li><strong>Inject punch wear</strong> in the demo control panel below.</li>
+      <li><strong>Watch the STATION_DEVIATION alarm</strong> for station 7 appear in the open alarm list, then acknowledge it.</li>
+      <li><strong>Open the audit trail</strong> as QA and verify the hash chain.</li>
+    </ol>
+  </div>
+  <button type="button" class="btn btn-ghost btn-small" data-welcome-dismiss data-testid="welcome-banner-dismiss">Dismiss</button>
+</section>
+{% endif %}
+
+<div class="status-strip">
+  <section class="tile tile-machine" aria-labelledby="machine-tile-label" data-testid="machine-tile">
+    <h2 class="tile-label" id="machine-tile-label">Machine</h2>
+    <p class="tile-value">
+      <span class="state-badge {{ 'state-running' if producing else 'state-idle' }}" id="machine-state" data-testid="machine-state">{{ "Producing" if producing else "No data" }}</span>
+    </p>
+    <p class="tile-sub"><span id="machine-rpm" data-testid="machine-rpm" class="num">-</span> rpm
+      <span class="tile-sep" aria-hidden="true">/</span> rev <span id="live-revolution" data-testid="live-revolution" class="num">{{ view.machine.last_revolution_id if view.machine.last_revolution_id is not none else "-" }}</span></p>
+  </section>
+  {% include "partials/_dashboard_status.html" %}
+</div>
+
+<div class="chart-grid">
+  <section class="card chart-card" aria-labelledby="force-chart-title">
+    <header class="card-header">
+      <div>
+        <h2 class="card-title" id="force-chart-title">Main force per station</h2>
+        <p class="card-sub">Last revolution. Red: station mean over the last {{ station_window }} revolutions deviates more than {{ threshold_pct | num(0) }} % from the turret mean.</p>
+      </div>
+      <ul class="legend" aria-label="Legend">
+        <li><span class="swatch swatch-series" aria-hidden="true"></span>Within threshold</li>
+        <li><span class="swatch swatch-critical" aria-hidden="true"></span>Deviating station</li>
+        <li><span class="swatch swatch-reference" aria-hidden="true"></span>Turret mean</li>
+      </ul>
+    </header>
+    <div class="chart-box chart-box-tall">
+      <canvas id="force-chart" data-testid="force-chart" role="img" aria-label="Bar chart of main compression force in kilonewton for every station of the last revolution"></canvas>
+      <p class="chart-empty" data-chart-empty="force-chart"{% if view.last_revolution_forces %} hidden{% endif %}>Waiting for the first revolution of a running batch.</p>
+    </div>
+    <p class="chart-foot">Deviating stations: <span id="deviating-stations" data-testid="deviating-stations" class="num">none</span></p>
+  </section>
+
+  <section class="card chart-card" aria-labelledby="weight-chart-title">
+    <header class="card-header">
+      <div>
+        <h2 class="card-title" id="weight-chart-title">Mean tablet weight per revolution</h2>
+        <p class="card-sub">{% if view.product %}{{ view.product.code }}: target {{ view.product.target_weight_mg | num(1) }} mg, LSL {{ view.product.weight_lsl_mg | num(1) }}, USL {{ view.product.weight_usl_mg | num(1) }}{% else %}No running batch{% endif %}</p>
+      </div>
+      <ul class="legend" aria-label="Legend">
+        <li><span class="swatch swatch-series" aria-hidden="true"></span>Subgroup mean</li>
+        <li><span class="swatch swatch-reference" aria-hidden="true"></span>Target</li>
+        <li><span class="swatch swatch-spec" aria-hidden="true"></span>LSL / USL</li>
+      </ul>
+    </header>
+    <div class="chart-box chart-box-tall">
+      <canvas id="weight-chart" data-testid="weight-chart" role="img" aria-label="Line chart of the mean tablet weight in milligram per revolution with target and specification limits"></canvas>
+      <p class="chart-empty" data-chart-empty="weight-chart"{% if view.mean_weight_series %} hidden{% endif %}>Waiting for data of a running batch.</p>
+    </div>
+    <p class="chart-foot">Latest mean weight: <span id="live-mean-weight" data-testid="live-mean-weight" class="num">{% if view.mean_weight_series %}{{ view.mean_weight_series[-1].mean | num(2) }}{% else %}-{% endif %}</span> mg</p>
+  </section>
+</div>
+
+<div class="dashboard-lower{% if not demo_mode %} dashboard-lower-single{% endif %}">
+  {% include "partials/_open_alarms.html" %}
+  {% if demo_mode %}{% include "partials/_demo_panel.html" %}{% endif %}
+</div>
+
+<script type="application/json" id="live-config">{{ live_config | safe }}</script>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/vendor/chart.umd.min.js?v={{ static_version }}" defer></script>
+<script src="/static/js/charts.js?v={{ static_version }}" defer></script>
+<script src="/static/js/live.js?v={{ static_version }}" defer></script>
+{% endblock %}

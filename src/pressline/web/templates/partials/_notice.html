@@ -1,0 +1,4 @@
+<div class="notice notice-{{ level }}" role="{{ 'alert' if level == 'error' else 'status' }}" data-testid="flash" data-level="{{ level }}">
+  <span class="notice-text" data-testid="flash-message">{{ message }}</span>
+  <button type="button" class="notice-close" data-dismiss-notice aria-label="Dismiss notice">&times;</button>
+</div>

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"historyCacheSize":0,"attributesToSettle":["class"],"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"[45]..","swap":true,"error":false}]}'>
+  <title>{% block title %}PressLine{% endblock %} | PressLine</title>
+  <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
+  <link rel="stylesheet" href="/static/css/app.css?v={{ static_version }}">
+  <script src="/static/vendor/htmx.min.js?v={{ static_version }}" defer></script>
+  <script src="/static/js/app.js?v={{ static_version }}" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}" hx-headers='{{ {"X-CSRF-Token": csrf_token} | tojson }}'>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="topbar" data-testid="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" data-testid="brand">
+        {% include "partials/_logo.svg" %}
+        <span class="brand-name">PressLine</span>
+        <span class="brand-sub">Tablet press data platform</span>
+      </a>
+      {% if nav %}
+      <nav class="mainnav" aria-label="Main">
+        <ul>
+          {% for item in nav %}
+          {% set active = (request.url.path == item.href) or (item.href != "/" and request.url.path.startswith(item.href)) %}
+          <li><a href="{{ item.href }}" data-testid="{{ item.testid }}"{% if active %} aria-current="page" class="active"{% endif %}>{{ item.label }}</a></li>
+          {% endfor %}
+        </ul>
+      </nav>
+      {% endif %}
+      {% if user %}
+      <div class="session" data-testid="session">
+        <span class="session-user">
+          <span class="session-name" data-testid="current-user">{{ user.full_name }}</span>
+          <span class="role-badge role-{{ user.role.value }}" data-testid="current-role">{{ user.role.value }}</span>
+        </span>
+        <form method="post" action="/logout" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="btn btn-ghost btn-small" data-testid="logout-button">Log out</button>
+        </form>
+      </div>
+      {% endif %}
+    </div>
+  </header>
+
+  <div id="notices" class="notices" aria-live="polite" data-testid="notices">
+    {% for entry in flashes() %}
+    {% with level=entry.level, message=entry.message %}{% include "partials/_notice.html" %}{% endwith %}
+    {% endfor %}
+  </div>
+
+  <main id="main" class="page" tabindex="-1">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer" data-testid="footer">
+    <div class="footer-inner">
+      <span data-testid="footer-version">PressLine {{ settings.version }}</span>
+      <span class="footer-sep" aria-hidden="true">/</span>
+      {% set short_sha = settings.git_sha[:7] %}
+      {% if settings.git_repo_url and settings.git_sha != "unknown" %}
+      <a href="{{ settings.git_repo_url.rstrip('/') }}/commit/{{ settings.git_sha }}" data-testid="footer-commit" title="Commit {{ settings.git_sha }}">commit {{ short_sha }}</a>
+      {% else %}
+      <span data-testid="footer-commit">commit {{ short_sha }}</span>
+      {% endif %}
+      <span class="footer-sep" aria-hidden="true">/</span>
+      <a href="/docs" data-testid="footer-api-docs">API reference</a>
+      {% if settings.demo_mode %}
+      <span class="footer-demo" data-testid="footer-demo-notice">Demo environment. Data resets daily at 03:00 Europe/Berlin.</span>
+      {% endif %}
+      <span class="footer-note">Inspired by GMP / 21 CFR Part 11 principles. Simulated data.</span>
+    </div>
+  </footer>
+
+  <div id="dialog-host" data-testid="dialog-host"></div>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

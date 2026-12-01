@@ -1,0 +1,41 @@
+<section id="batch-alarms" class="card" aria-labelledby="batch-alarms-title" data-testid="batch-alarms"
+         hx-get="/batches/{{ batch.id }}/partials/alarms" hx-trigger="alarms-changed from:body" hx-swap="outerHTML">
+  <header class="card-header">
+    <h2 class="card-title" id="batch-alarms-title" tabindex="-1">Alarm history <span class="count-badge">{{ detail.alarms | length }}</span></h2>
+    {% if detail.open_high_alarm_count %}
+    <p class="inline-warning" data-testid="open-high-warning">{{ detail.open_high_alarm_count }} open HIGH alarm(s) block release until acknowledged.</p>
+    {% endif %}
+  </header>
+  {% if detail.alarms %}
+  <table class="table alarm-table">
+    <thead>
+      <tr><th scope="col">Severity</th><th scope="col">Alarm</th><th scope="col" class="num">Station</th><th scope="col">Message</th><th scope="col">Raised</th><th scope="col">Acknowledgement</th></tr>
+    </thead>
+    <tbody>
+      {% for alarm in detail.alarms %}
+      <tr data-testid="batch-alarm-row" data-alarm-id="{{ alarm.id }}" data-alarm-code="{{ alarm.code.value }}" data-state="{{ alarm.state.value }}">
+        <td>{% include "partials/_severity.html" %}</td>
+        <td><code class="alarm-code">{{ alarm.code.value }}</code></td>
+        <td class="num">{{ alarm.station if alarm.station is not none else "all" }}</td>
+        <td class="alarm-message">{{ alarm.message }}</td>
+        <td class="nowrap">{{ dt(alarm.raised_at) }}</td>
+        <td>
+          {% if alarm.state.value == "ACKNOWLEDGED" %}
+          <p class="ack-who" data-testid="alarm-ack-info"><span class="ack-badge">ACK</span> {{ detail.acknowledged_by_names.get(alarm.acknowledged_by, "unknown user") }}, {{ dt(alarm.acknowledged_at) }}</p>
+          <p class="ack-comment" data-testid="alarm-ack-comment">{{ alarm.ack_comment }}</p>
+          {% elif can_ack %}
+          <a class="btn btn-secondary btn-small" href="/alarms/{{ alarm.id }}/acknowledge?next=/batches/{{ batch.id }}"
+             hx-get="/alarms/{{ alarm.id }}/acknowledge?next=/batches/{{ batch.id }}" hx-target="#dialog-host" hx-swap="innerHTML"
+             data-testid="alarm-ack-button" data-alarm-id="{{ alarm.id }}">Acknowledge</a>
+          {% else %}
+          <span class="state-badge state-open">OPEN</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty-state" data-testid="batch-alarms-empty">No alarms were raised for this batch.</p>
+  {% endif %}
+</section>

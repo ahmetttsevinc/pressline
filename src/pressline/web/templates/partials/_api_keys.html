@@ -1,0 +1,47 @@
+<section id="api-keys" class="card" aria-labelledby="api-keys-title" data-testid="api-keys">
+  <h2 class="card-title" id="api-keys-title">Ingest API keys</h2>
+  <p class="card-sub">Gateways push revolutions to <code>POST /api/v1/ingest/revolutions</code> with the header <code>X-API-Key</code>. Keys are stored only as argon2 hashes.</p>
+  {% if created_key %}
+  <div class="banner banner-ok key-once" role="status" data-testid="api-key-created">
+    <strong>Key "{{ created_key.api_key.name }}" created. Copy it now: it is shown only once.</strong>
+    <div class="copy-row">
+      <code class="secret" id="new-api-key" data-testid="api-key-plaintext">{{ created_key.plaintext }}</code>
+      <button type="button" class="btn btn-secondary btn-small" data-copy-target="new-api-key" data-testid="api-key-copy">Copy</button>
+    </div>
+  </div>
+  {% endif %}
+  {% if key_errors.get("form") %}<p class="form-alert" role="alert" data-testid="api-key-error">{{ key_errors["form"] }}</p>{% endif %}
+  <form method="post" action="/admin/api-keys" hx-post="/admin/api-keys" hx-target="#api-keys" hx-swap="outerHTML" class="inline-fields" data-testid="api-key-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field">
+      <label for="api-key-name">Name</label>
+      <input id="api-key-name" name="name" type="text" maxlength="100" required value="{{ key_form.name }}" placeholder="e.g. line-2-gateway" data-testid="api-key-name">
+    </div>
+    <button type="submit" class="btn btn-primary" data-testid="api-key-submit">Create key</button>
+  </form>
+  {% if api_keys %}
+  <table class="table" data-testid="api-key-table">
+    <thead><tr><th scope="col">Name</th><th scope="col">Prefix</th><th scope="col">Created</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
+    <tbody>
+      {% for key in api_keys %}
+      <tr data-testid="api-key-row" data-key-id="{{ key.id }}" data-key-name="{{ key.name }}">
+        <td>{{ key.name }}</td>
+        <td><code>plk_{{ key.key_prefix }}_...</code></td>
+        <td class="nowrap">{{ dt(key.created_at, false) }}</td>
+        <td>{% if key.revoked_at %}<span class="state-badge state-rejected" data-testid="api-key-status">REVOKED</span> <span class="muted small">{{ dt(key.revoked_at, false) }}</span>{% else %}<span class="state-badge state-released" data-testid="api-key-status">ACTIVE</span>{% endif %}</td>
+        <td class="actions">
+          {% if not key.revoked_at %}
+          <form method="post" action="/admin/api-keys/{{ key.id }}/revoke" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn btn-danger btn-small" data-testid="api-key-revoke">Revoke</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty-state" data-testid="api-keys-empty">No API keys yet.</p>
+  {% endif %}
+</section>

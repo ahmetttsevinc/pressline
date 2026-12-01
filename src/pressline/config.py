@@ -137,6 +137,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="PRESSLINE_",
         env_nested_delimiter="__",
+        env_parse_none_str="null",
         extra="ignore",
     )
 

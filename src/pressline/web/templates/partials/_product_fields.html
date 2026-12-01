@@ -1,0 +1,11 @@
+{% from "partials/_macros.html" import field_error, invalid %}
+{% if errors.get("form") %}<p class="form-alert" role="alert" data-testid="product-form-error">{{ errors["form"] }}</p>{% endif %}
+<div class="field-grid">
+  {% for name, label, kind, unit in fields %}
+  <div class="field">
+    <label for="{{ prefix }}-{{ name }}">{{ label }}{% if unit %} <span class="muted">({{ unit }})</span>{% endif %}</label>
+    <input id="{{ prefix }}-{{ name }}" name="{{ name }}" type="text"{% if kind == "number" %} inputmode="decimal" class="num"{% endif %} required value="{{ form.get(name, '') }}" data-testid="product-{{ name | replace('_', '-') }}"{{ invalid(errors, name) }}>
+    {{ field_error(errors, name) }}
+  </div>
+  {% endfor %}
+</div>
