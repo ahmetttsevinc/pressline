@@ -176,7 +176,11 @@ class Settings(BaseSettings):
         return (init_settings, env_settings, yaml_source)
 
     def validate_for_production(self) -> None:
-        """Refuse to run in production with development secrets."""
+        """Refuse to run in production with development secrets.
+
+        Called by the processes that actually use these secrets (web and
+        seed), so the simulator and ingest containers never need them.
+        """
         if self.env != "prod":
             return
         if self.secret_key == DEV_SECRET_KEY or len(self.secret_key) < 32:
@@ -188,6 +192,4 @@ class Settings(BaseSettings):
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     """Return the process-wide settings (loaded once)."""
-    settings = Settings()
-    settings.validate_for_production()
-    return settings
+    return Settings()

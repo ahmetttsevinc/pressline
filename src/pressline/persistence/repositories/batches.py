@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 
 from sqlalchemy import insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pressline.domain.errors import NotFoundError
 from pressline.domain.models import Batch, BatchState
-from pressline.persistence.repositories._common import integrity_errors_as_domain, optional_utc
+from pressline.persistence.repositories._common import (
+    integrity_errors_as_domain,
+    optional_utc,
+    require_utc,
+)
 from pressline.persistence.tables import DbBatch
 
 ONE_RUNNING_BATCH_INDEX = "uq_batches_one_running_per_machine"
@@ -82,19 +87,19 @@ class SqlAlchemyBatchRepository:
         machine_id: int,
         planned_quantity: int,
         created_by: int,
+        created_at: datetime | None = None,
     ) -> Batch:
-        statement = (
-            insert(DbBatch)
-            .values(
-                batch_number=batch_number,
-                product_id=product_id,
-                machine_id=machine_id,
-                state=BatchState.PLANNED,
-                planned_quantity=planned_quantity,
-                created_by=created_by,
-            )
-            .returning(DbBatch)
-        )
+        values: dict[str, object] = {
+            "batch_number": batch_number,
+            "product_id": product_id,
+            "machine_id": machine_id,
+            "state": BatchState.PLANNED,
+            "planned_quantity": planned_quantity,
+            "created_by": created_by,
+        }
+        if created_at is not None:
+            values["created_at"] = require_utc(created_at)
+        statement = insert(DbBatch).values(values).returning(DbBatch)
         async with integrity_errors_as_domain(
             self._session, {}, f"batch number {batch_number!r} already exists"
         ):

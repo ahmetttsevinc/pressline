@@ -101,6 +101,18 @@ class SqlAlchemyAlarmRepository:
         )
         return {(code, station) for code, station in result}
 
+    async def count_open(
+        self, *, machine_id: int | None = None, batch_id: int | None = None
+    ) -> int:
+        statement = (
+            select(func.count()).select_from(DbAlarm).where(DbAlarm.state == AlarmState.OPEN)
+        )
+        if machine_id is not None:
+            statement = statement.where(DbAlarm.machine_id == machine_id)
+        if batch_id is not None:
+            statement = statement.where(DbAlarm.batch_id == batch_id)
+        return await self._session.scalar(statement) or 0
+
     async def count_open_high(self, batch_id: int) -> int:
         count = await self._session.scalar(
             select(func.count())

@@ -179,8 +179,13 @@ class BatchRepository(Protocol):
         machine_id: int,
         planned_quantity: int,
         created_by: int,
+        created_at: datetime | None = None,
     ) -> Batch:
-        """Create a PLANNED batch. Raises ``ConflictError`` on a duplicate batch number."""
+        """Create a PLANNED batch. Raises ``ConflictError`` on a duplicate batch number.
+
+        ``created_at`` defaults to the database's current time; services pass
+        their clock's time so that all timestamps of a use case agree.
+        """
         ...
 
     async def save(self, batch: Batch) -> Batch:
@@ -222,6 +227,17 @@ class MeasurementRepository(Protocol):
 
     async def count_revolutions(self, batch_id: int) -> int:
         """Return how many revolutions belong to the batch."""
+        ...
+
+    async def count_recent_revolutions(
+        self, *, machine_id: int, batch_id: int | None, limit: int
+    ) -> int:
+        """Return how many revolutions ``station_force_means`` averages over.
+
+        Counts the newest revolutions of the machine within the given batch (or
+        without batch when ``batch_id`` is None), capped at ``limit``. A result
+        below ``limit`` means the analysis window is not full yet.
+        """
         ...
 
     async def weight_summary(self, batch_id: int) -> ValueSummary | None:
@@ -296,6 +312,12 @@ class AlarmRepository(Protocol):
         Used for de-duplication: an alarm is not re-raised while one with the
         same key is still open.
         """
+        ...
+
+    async def count_open(
+        self, *, machine_id: int | None = None, batch_id: int | None = None
+    ) -> int:
+        """Return the number of OPEN alarms, optionally restricted to a machine and/or batch."""
         ...
 
     async def count_open_high(self, batch_id: int) -> int:

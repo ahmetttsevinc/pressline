@@ -114,6 +114,20 @@ class SqlAlchemyMeasurementRepository:
         )
         return count or 0
 
+    async def count_recent_revolutions(
+        self, *, machine_id: int, batch_id: int | None, limit: int
+    ) -> int:
+        rev = DbRevolution
+        recent = (
+            select(rev.revolution_id)
+            .where(rev.machine_id == machine_id, same_batch(rev.batch_id, batch_id))
+            .order_by(rev.revolution_id.desc())
+            .limit(limit)
+            .subquery()
+        )
+        count = await self._session.scalar(select(func.count()).select_from(recent))
+        return count or 0
+
     async def weight_summary(self, batch_id: int) -> ValueSummary | None:
         """Pool the stored subgroup statistics into count / mean / sample std.
 
