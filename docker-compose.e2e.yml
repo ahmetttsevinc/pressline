@@ -1,0 +1,33 @@
+# Overrides for the Playwright E2E suite:
+#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml up --build -d --wait
+# Faster simulator, fixed seed, simulator control API published for fault injection,
+# rate limits off (the suite logs in far more often than a visitor would).
+
+services:
+  db:
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes: !reset []
+
+  migrate:
+    environment:
+      PRESSLINE_DATABASE__MEASUREMENTS_RETENTION_DAYS: "null"
+      PRESSLINE_DATABASE__MEASUREMENTS_COMPRESS_AFTER_DAYS: "null"
+
+  simulator:
+    environment:
+      PRESSLINE_SIMULATOR__SPEED_FACTOR: "5.0"
+      PRESSLINE_SIMULATOR__SEED: "1234"
+    ports:
+      - "127.0.0.1:8100:8100"
+
+  ingest:
+    environment:
+      PRESSLINE_SIMULATOR__SPEED_FACTOR: "5.0"
+
+  web:
+    environment:
+      PRESSLINE_DEMO_MODE: "true"
+      PRESSLINE_WEB__RATE_LIMITS__ENABLED: "false"
