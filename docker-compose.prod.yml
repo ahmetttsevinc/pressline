@@ -24,10 +24,10 @@ x-app-env: &app-env
   PRESSLINE_ENV: ${PRESSLINE_ENV:-prod}
   PRESSLINE_DEMO_MODE: ${PRESSLINE_DEMO_MODE:-true}
   PRESSLINE_LOG_LEVEL: ${PRESSLINE_LOG_LEVEL:-INFO}
-  # Settings.validate_for_production() runs in every process when PRESSLINE_ENV=prod,
-  # so every service needs the secret key and the admin password.
-  PRESSLINE_SECRET_KEY: ${PRESSLINE_SECRET_KEY:?set PRESSLINE_SECRET_KEY in .env}
-  PRESSLINE_ADMIN_PASSWORD: ${PRESSLINE_ADMIN_PASSWORD:?set PRESSLINE_ADMIN_PASSWORD in .env}
+  # Secrets are not shared here: each service below adds only what it reads.
+  # web signs sessions (PRESSLINE_SECRET_KEY); migrate and reset run the seed,
+  # which sets the admin password (PRESSLINE_ADMIN_PASSWORD). Simulator and
+  # ingest get neither.
   PRESSLINE_PUBLIC_URL: ${PRESSLINE_PUBLIC_URL:-https://pressline.asevinc.com}
   PRESSLINE_GIT_REPO_URL: ${PRESSLINE_GIT_REPO_URL:-}
   # POSTGRES_PASSWORD is embedded in a URL: use URL-safe characters (openssl rand -hex 32).
@@ -38,6 +38,12 @@ x-app-env: &app-env
                   "machine_code": "PRESS01", "node_root": "Press01"}}]
   PRESSLINE_WEB__SIMULATOR_CONTROL_URL: http://simulator:8100
   PRESSLINE_WEB__SESSION_COOKIE_SECURE: "true"
+
+x-secret-key: &secret-key
+  PRESSLINE_SECRET_KEY: ${PRESSLINE_SECRET_KEY:?set PRESSLINE_SECRET_KEY in .env}
+
+x-admin-password: &admin-password
+  PRESSLINE_ADMIN_PASSWORD: ${PRESSLINE_ADMIN_PASSWORD:?set PRESSLINE_ADMIN_PASSWORD in .env}
 
 x-app: &app
   image: ghcr.io/${PRESSLINE_IMAGE_OWNER:?set PRESSLINE_IMAGE_OWNER (lowercase GitHub owner) in .env}/pressline:${PRESSLINE_IMAGE_TAG:?set PRESSLINE_IMAGE_TAG in .env}
@@ -69,6 +75,8 @@ services:
   # Runs on every `up`; the other services wait until it exited successfully.
   migrate:
     <<: *app
+    environment:
+      <<: [*app-env, *admin-password]
     command: ["sh", "-c", "python -m pressline.migrate && python -m pressline.seed"]
     depends_on:
       db:
@@ -102,6 +110,8 @@ services:
 
   web:
     <<: *app
+    environment:
+      <<: [*app-env, *secret-key]
     # --forwarded-allow-ips: cloudflared runs on the host and connects to
     # 127.0.0.1:8000. Docker forwards that connection into the container
     # (docker-proxy, or DNAT plus masquerading when the userland proxy is off),
@@ -139,6 +149,8 @@ services:
   # re-seeds the database, clears simulator faults, restarts the running batch.
   reset:
     <<: *app
+    environment:
+      <<: [*app-env, *admin-password]
     command: ["python", "-m", "pressline.reset"]
     depends_on:
       migrate:

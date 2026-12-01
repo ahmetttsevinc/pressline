@@ -313,8 +313,8 @@ nano /opt/pressline/.env
 | `PRESSLINE_IMAGE_OWNER` | lowercase GitHub owner |
 | `PRESSLINE_IMAGE_TAG` | managed by `remote_deploy.sh`; leave the placeholder |
 | `POSTGRES_PASSWORD` | `openssl rand -hex 32`; part of a URL, so keep it hex. Only applied when the database volume is first created |
-| `PRESSLINE_SECRET_KEY` | `openssl rand -hex 32`; signs sessions, at least 32 characters |
-| `PRESSLINE_ADMIN_PASSWORD` | strong password for `admin` (never shown in the UI) |
+| `PRESSLINE_SECRET_KEY` | `openssl rand -hex 32`; signs sessions, at least 32 characters. Passed to `web` only |
+| `PRESSLINE_ADMIN_PASSWORD` | strong password for `admin` (never shown in the UI). Passed to `migrate` and `reset` only, which run the seed |
 | `PRESSLINE_ENV` | `prod` |
 | `PRESSLINE_DEMO_MODE` | `true` (demo accounts, fault injection panel, rate limits) |
 | `PRESSLINE_PUBLIC_URL` | `https://pressline.asevinc.com` |
@@ -404,10 +404,16 @@ change must therefore be backward compatible for one release:
    deployable version needs it any more. A rename is add, copy, later drop.
 
 Alembic itself refuses to `upgrade head` from a database revision it does not
-know, and `/readyz` checks that the database is at the image's head. Rolling
-back across a release that added a migration therefore only works if the
-previous image tolerates a newer database revision. If it does not, the rollback
-fails its health check and the script restores the newer tag. Options then:
+know. PressLine therefore runs migrations through `python -m pressline.migrate`:
+when the database is at a revision the image's migration scripts do not contain
+(it can only come from a newer image), the step logs a warning, skips the upgrade
+and exits successfully. `/readyz` likewise accepts "at head" or "at a revision
+this image does not know" and only fails when the database is *behind* the
+image. Together with the expand/contract rule this makes an image rollback
+across a migration work without touching the database.
+
+If a migration ever breaks that rule (for example a contract step shipped too
+early), the older image may fail at runtime even though it starts. Options then:
 
 - **Fix forward** (preferred): push a corrected commit.
 - **Demo reset** (acceptable here because the demo data is disposable and

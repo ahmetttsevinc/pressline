@@ -59,6 +59,24 @@ The rule is enforced, not just documented: `tests/unit/test_architecture.py`
 parses every module of `domain`, `ports` and `audit/chain.py` and fails if one
 imports anything outside the standard library and its allowed inner layers.
 
+### Package map
+
+| Package / module | Layer | Contents |
+|---|---|---|
+| `domain/` | core | `models`, `spc`, `alarms`, `station_analysis`, `validation`, `batch` (state machine, four-eyes), `errors` |
+| `audit/chain.py` | core | canonical JSON, hashing, page-wise verification |
+| `ports/` | core | `repositories` (all repository Protocols, `UnitOfWork`, `EventPublisher`), `data_source`, `clock` |
+| `services/` | application | one use-case service per aggregate plus read models (`dashboard`, `batch_views`, `spc_metrics`), wired by `build_services` ([ADR 0014](adr/0014-application-services-audit-in-the-business-transaction.md)) |
+| `auth/` | application | argon2 `passwords`, login and re-authentication (`service`), electronic `signatures` |
+| `audit/service.py` | application | append inside the caller's transaction, chain verification |
+| `ingest/` | application + entry point | `pipeline` (validate, dedupe, gaps, batch, persist, evaluate, notify), `evaluation`, `live` (the NOTIFY payload schema), `runner` and `__main__` (worker) |
+| `adapters/` | adapter | `opcua_source`, `csv_source`, `rest_push_source`, `wire` (Pydantic wire schema), `backoff`, `registry` (entry points) |
+| `persistence/` | adapter | `tables`, `repositories/` (one module per aggregate), `uow`, `notify` (`pg_notify` + `PgListener`), `policies`, `migrations`, `maintenance` |
+| `api/` | entry point | `create_app`, middleware, sessions/CSRF (`security`), `problems`, `ratelimit`, `websocket` hub, `demo` proxy, `routers/` ([ADR 0015](adr/0015-api-error-model-and-middleware.md)) |
+| `web/` | entry point | HTML `views/`, Jinja2 `templates/`, `static/` (CSS, `live.js`, vendored htmx and Chart.js) |
+| `simulator/` | separate process | pure `model` and `faults`, `opcua_server`, `runtime` loop, `control_api` |
+| `migrate.py`, `seed.py`, `reset.py` | entry points | rollback-safe migration, idempotent demo seed, nightly reset loop |
+
 ## 2. Runtime components
 
 ```mermaid
@@ -71,7 +89,7 @@ flowchart LR
             ingest["ingest<br/>OPC UA adapter + pipeline"]
             web["web<br/>uvicorn :8000"]
             db[("db<br/>PostgreSQL 16 + TimescaleDB")]
-            migrate["migrate (one-shot)<br/>alembic upgrade head + seed"]
+            migrate["migrate (one-shot)<br/>pressline.migrate + seed"]
             reset["reset (production)<br/>nightly demo reset"]
         end
     end
@@ -90,7 +108,7 @@ flowchart LR
 | Service | Command | Responsibility |
 |---|---|---|
 | `db` | `timescale/timescaledb:2.17.2-pg16` | Relational data, measurement hypertable, event channel |
-| `migrate` | `alembic upgrade head && python -m pressline.seed` | Schema migrations, data lifecycle policies, idempotent seed; exits |
+| `migrate` | `python -m pressline.migrate && python -m pressline.seed` | Rollback-safe schema migration (skips a database revision unknown to the image), data lifecycle policies, idempotent seed; exits |
 | `simulator` | `python -m pressline.simulator` | Simulated press: OPC UA server and HTTP control API (fault injection) |
 | `ingest` | `python -m pressline.ingest` | Runs the configured long-running data sources and the ingest pipeline |
 | `web` | `uvicorn pressline.api.app:create_app --factory` | REST API, server-rendered UI, WebSocket live feed, CSV and REST ingest |
@@ -108,8 +126,11 @@ production (`docker-compose.prod.yml`) only `web` is published, on
 Configuration comes from `config/pressline.yaml`, overridden by environment
 variables with the prefix `PRESSLINE_` and `__` as nesting delimiter (for example
 `PRESSLINE_DATABASE__URL`, `PRESSLINE_ADAPTERS` as JSON). In production
-`Settings.validate_for_production` refuses to start with the development secret
-key or without an admin password.
+the web app refuses to start with the development secret key
+(`Settings.validate_for_production`), and the seed refuses to run without an
+admin password. Each production container receives only the secret it reads:
+`web` the session key, `migrate` and `reset` the admin password, `simulator` and
+`ingest` neither.
 
 ## 3. Data flow
 
@@ -419,6 +440,9 @@ Notes:
 - **Abuse limits**: per-IP token buckets for login, demo faults, CSV upload and
   signatures; upload size limit 10 MB; the demo fault proxy forwards only an
   allowlist ([ADR 0013](adr/0013-sessions-csrf-rate-limiting-and-demo-proxy.md)).
+- **Errors**: RFC 9457 problem documents from one exception mapping; internals
+  are never leaked; the WebSocket checks session and `Origin`
+  ([ADR 0015](adr/0015-api-error-model-and-middleware.md)).
 - **Data integrity**: parameterised SQL only; append-only, hash-chained audit
   log; every rejected record is kept with its reason.
 - **Secrets and runtime**: containers run as a non-root user; secrets exist

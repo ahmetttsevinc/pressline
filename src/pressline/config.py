@@ -177,17 +177,17 @@ class Settings(BaseSettings):
         return (init_settings, env_settings, yaml_source)
 
     def validate_for_production(self) -> None:
-        """Refuse to run in production with development secrets.
+        """Refuse to serve the web app in production with the development secret key.
 
-        Called by the processes that actually use these secrets (web and
-        seed), so the simulator and ingest containers never need them.
+        Called by the web app, the only process that signs sessions. The admin
+        password is checked by the seed, the only process that uses it
+        (``pressline.seed.admin_password``), so simulator and ingest containers
+        never receive either secret.
         """
         if self.env != "prod":
             return
         if self.secret_key == DEV_SECRET_KEY or len(self.secret_key) < 32:
             raise ValueError("PRESSLINE_SECRET_KEY must be set to a random value (>= 32 chars)")
-        if not self.admin_password:
-            raise ValueError("PRESSLINE_ADMIN_PASSWORD must be set in production")
 
 
 @lru_cache(maxsize=1)

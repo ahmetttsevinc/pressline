@@ -65,11 +65,13 @@ Renames are an add, a copy and a later drop; never a single `ALTER ... RENAME`.
   both are stored only as environment secrets, the token can be rotated in the
   Cloudflare dashboard, and the key can later be restricted to a forced command
   that only accepts the deploy script.
-- Alembic refuses to upgrade from a revision it does not know. For a rollback
-  across a release that added a migration, the previous image's `migrate` step
-  and its `/readyz` check must accept a database that is ahead of the image's
-  own head; the expand/contract rule is what makes that safe. The runbook
-  (`docs/deployment.md`) describes the manual way out when that is not given.
+- Alembic refuses to upgrade from a revision it does not know. The `migrate`
+  service therefore runs `python -m pressline.migrate`, which skips the upgrade
+  (with a warning) when the database is at a revision unknown to the image, and
+  `/readyz` accepts that state (`persistence/migrations.py`, `MigrationStatus`).
+  The previous image can thus start against a newer schema; the expand/contract
+  rule is what makes running on it safe. The runbook (`docs/deployment.md`)
+  describes the manual way out when a migration broke the rule.
 - The pipeline depends on Cloudflare Access being available; if it is not,
   deployment waits, the running system is unaffected.
 
