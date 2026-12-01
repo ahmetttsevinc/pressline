@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install fmt lint typecheck test test-unit test-integration check e2e smoke up down logs screenshots tamper-demo
+.PHONY: help install fmt lint typecheck test test-unit test-integration check e2e smoke up down logs screenshots tamper-demo tamper-restore
 
 COMPOSE      ?= docker compose
 COMPOSE_E2E  := $(COMPOSE) -f docker-compose.yml -f docker-compose.e2e.yml
@@ -60,5 +60,10 @@ smoke: ## Read-mostly smoke suite against BASE_URL (safe for production)
 screenshots: ## Regenerate docs/img screenshots from the running stack
 	uv run python scripts/take_screenshots.py --base-url $(BASE_URL)
 
+LOCAL_DB_URL ?= postgresql+asyncpg://pressline:pressline@localhost:55432/pressline
+
 tamper-demo: ## Tamper with an audit row in the local stack and show the detection
-	uv run python scripts/tamper_audit_demo.py
+	uv run python scripts/tamper_audit_demo.py --database-url $(LOCAL_DB_URL)
+
+tamper-restore: ## Undo the change made by tamper-demo
+	uv run python scripts/tamper_audit_demo.py --database-url $(LOCAL_DB_URL) --restore

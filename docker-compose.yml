@@ -30,6 +30,9 @@ services:
       POSTGRES_USER: pressline
       POSTGRES_PASSWORD: pressline
       POSTGRES_DB: pressline
+    # Loopback only: used by `make tamper-demo` (it plays a malicious DBA).
+    ports:
+      - "127.0.0.1:55432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
