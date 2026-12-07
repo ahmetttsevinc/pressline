@@ -89,7 +89,7 @@ What this layer proves, among others:
   reason, raises and de-duplicates alarms, and publishes a NOTIFY summary that
   reaches a `PgListener` only after commit. A throughput test pushes 500
   revolutions x 36 stations and asserts the p95 transaction time stays below
-  100 ms (measured: about 16 ms on a laptop).
+  100 ms (measured: about 16 ms on a workstation).
 - The OPC UA adapter reads consecutive revolutions from an in-process simulator
   (`tests/support/simulator.py`) and reconnects after the server is stopped and
   restarted on the same port.
@@ -154,7 +154,7 @@ and an intact audit chain.
 `make test` runs unit, property and integration tests in one coverage run and
 enforces two gates: at least 80 % overall (`--cov-fail-under=80`) and at least
 90 % for `pressline.domain` and `pressline.audit`. CI runs the same target, so
-the gate in CI is the gate on a laptop. At the time of writing the totals are
+the gate in CI is the gate on a workstation. At the time of writing the totals are
 about 96 % overall and 100 % for the domain and audit chain.
 
 ## Static checks

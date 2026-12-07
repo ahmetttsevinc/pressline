@@ -1,15 +1,15 @@
 # Deployment runbook
 
 PressLine's live demo runs at **https://pressline.asevinc.com** on a single
-Debian 12 VM in a Proxmox home lab, reachable only through a Cloudflare Tunnel.
+Debian 13 VM in a Proxmox home lab, reachable only through a Cloudflare Tunnel.
 This runbook covers the one-time setup, everyday operation and troubleshooting.
 The design is explained in
 [ADR 0007](adr/0007-single-host-deployment-behind-cloudflare-tunnel.md) and
 [ADR 0008](adr/0008-cd-over-ssh-through-cloudflare-access.md).
 
 Placeholders: `<owner>` is the GitHub user or organisation owning the
-repository (lowercase for GHCR), `<lan-ip>` the VM's address in the home
-network.
+repository (lowercase for GHCR), `<lan-ip>` the VM's static address in the home
+network, `<gateway>` the router's address.
 
 ## 1. Overview
 
@@ -18,7 +18,7 @@ flowchart LR
     browser["Visitor browser"] -- "HTTPS / WSS" --> edge["Cloudflare edge"]
     runner["GitHub Actions runner"] -- "SSH via Cloudflare Access<br/>service token" --> edge
     edge -- "tunnel (outbound from VM)" --> cfd
-    subgraph vm["Debian 12 VM, no inbound internet ports"]
+    subgraph vm["Debian 13 VM, no inbound internet ports"]
         cfd["cloudflared<br/>systemd service"]
         sshd["sshd :22"]
         subgraph stack["docker compose: docker-compose.prod.yml"]
@@ -34,7 +34,7 @@ flowchart LR
 |---|---|
 | Public URL | `https://pressline.asevinc.com` (public, no Access policy) |
 | SSH hostname | `ssh-pressline.asevinc.com` (Cloudflare Access, service token) |
-| VM | Debian 12, 2 vCPU, 4 GB RAM, 30 GB disk |
+| VM | Debian 13 (cloud image), 2 vCPU, 4 GB RAM, 32 GB disk |
 | Deploy directory | `/opt/pressline`, owned by user `deploy` |
 | Files on the host | `.env` (secrets, never committed), `docker-compose.prod.yml` and `remote_deploy.sh` (copied by CI), `.current_tag`, `.previous_tag`, `.deploy.lock` |
 | Image | `ghcr.io/<owner>/pressline:sha-<7 char sha>` (public package) |
@@ -47,26 +47,45 @@ keeps working while the stack is restarted or broken.
 
 ### 2.1 Create the VM
 
-In Proxmox create a VM with Debian 12 (netinst ISO), 2 vCPU, 4 GB RAM, 30 GB
-disk, VirtIO network. Install with "SSH server" and "standard system utilities",
-no desktop. In the router, give the VM a static DHCP lease (`<lan-ip>`). No
-port forwarding is needed or wanted.
+All server-side work happens on the Proxmox host and in the VM; no key or
+secret is created on a workstation. Admin access to the VM goes from the
+Proxmox host over the LAN.
 
-Optionally enable the QEMU guest agent (Proxmox: VM, Options, QEMU Guest Agent)
-and install it in the guest:
+On the Proxmox host (as root), create a key for admin access and a VM from the
+Debian 13 generic cloud image with cloud-init. Pick a static address outside the
+router's DHCP range:
 
 ```bash
-sudo apt-get update && sudo apt-get install -y qemu-guest-agent
-sudo systemctl enable --now qemu-guest-agent
+[ -f /root/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N "" -C "pve-admin" -f /root/.ssh/id_ed25519
+cd /var/lib/vz/template
+wget https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
+
+qm create 110 --name pressline --cores 2 --memory 4096 --cpu host \
+  --net0 virtio,bridge=vmbr0 --scsihw virtio-scsi-single --ostype l26 \
+  --agent enabled=1 --onboot 1
+qm set 110 --scsi0 local-lvm:0,import-from=/var/lib/vz/template/debian-13-genericcloud-amd64.qcow2,discard=on,ssd=1
+qm disk resize 110 scsi0 32G
+qm set 110 --ide2 local-lvm:cloudinit --boot order=scsi0 --serial0 socket --vga serial0
+qm set 110 --ciuser admin --sshkeys /root/.ssh/id_ed25519.pub \
+  --ipconfig0 ip=<lan-ip>/24,gw=<gateway> --nameserver <gateway> --ciupgrade 1
+qm cloudinit dump 110 network     # check address and gateway before the first boot
+qm start 110
 ```
+
+`qm set --sshkeys` fails if the key file does not exist, and then none of the
+cloud-init options in that command are applied; check with `qm cloudinit dump`.
+After about a minute: `ssh admin@<lan-ip>` from the Proxmox host. The cloud
+user has passwordless `sudo`. No port forwarding is needed or wanted.
 
 ### 2.2 Base packages and automatic security updates
 
 ```bash
-sudo apt-get update && sudo apt-get -y full-upgrade
-sudo apt-get install -y ca-certificates curl unattended-upgrades
-sudo dpkg-reconfigure -plow unattended-upgrades   # answer "Yes"
-systemctl status unattended-upgrades --no-pager
+sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get -y full-upgrade
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl qemu-guest-agent unattended-upgrades
+sudo systemctl enable --now qemu-guest-agent
+printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' \
+  | sudo tee /etc/apt/apt.conf.d/20auto-upgrades > /dev/null
+systemctl is-active qemu-guest-agent unattended-upgrades
 ```
 
 `curl` is required by `remote_deploy.sh`; `flock` comes with `util-linux`.
@@ -97,26 +116,23 @@ sudo install -d -o deploy -g deploy -m 0750 /opt/pressline
 Membership in the `docker` group is equivalent to root on this VM. That is
 accepted for a single-purpose demo host; see the consequences in ADR 0008.
 
-### 2.5 SSH: key-only login
+### 2.5 SSH: deploy key and key-only login
 
-Create the deploy key pair **on your laptop** (no passphrase, it is used by CI):
-
-```bash
-ssh-keygen -t ed25519 -N "" -C "pressline-github-deploy" -f ~/.ssh/pressline_deploy
-```
-
-Install the public key for `deploy` on the VM (paste the content of
-`~/.ssh/pressline_deploy.pub`):
+Create the CI deploy key **on the VM**, for the `deploy` user (no passphrase,
+it is used by CI). The public half goes into `authorized_keys`; the private
+half becomes the GitHub secret `DEPLOY_SSH_KEY` (section 6.1) and is then
+deleted from the VM:
 
 ```bash
 sudo install -d -o deploy -g deploy -m 0700 /home/deploy/.ssh
-echo 'ssh-ed25519 AAAA... pressline-github-deploy' | sudo tee -a /home/deploy/.ssh/authorized_keys
-sudo chown deploy:deploy /home/deploy/.ssh/authorized_keys
-sudo chmod 0600 /home/deploy/.ssh/authorized_keys
+sudo -u deploy ssh-keygen -t ed25519 -N "" -C "pressline-github-deploy" -f /home/deploy/.ssh/pressline_deploy -q
+sudo -u deploy sh -c 'cat /home/deploy/.ssh/pressline_deploy.pub >> /home/deploy/.ssh/authorized_keys; chmod 600 /home/deploy/.ssh/authorized_keys'
+sudo cat /home/deploy/.ssh/pressline_deploy      # copy into DEPLOY_SSH_KEY, BEGIN/END lines included
+sudo rm /home/deploy/.ssh/pressline_deploy       # after the secret is saved
 ```
 
-Add your personal public key to your own admin user the same way, check that
-key login works from the LAN, then disable passwords:
+Disable password and root login (the cloud image already uses keys only; this
+makes it explicit):
 
 ```bash
 sudo tee /etc/ssh/sshd_config.d/10-pressline.conf > /dev/null <<'EOF'
@@ -198,26 +214,18 @@ The SSH hostname must only be usable by the pipeline (and, optionally, by you).
 2. **Application**: Zero Trust, **Access**, **Applications**, **Add an
    application**, **Self-hosted**:
    - Application domain: `ssh-pressline.asevinc.com`
-   - Policy 1: name `github-actions`, action **Service Auth**, include
+   - Policy: name `github-actions`, action **Service Auth**, include
      **Service Token** `github-actions-pressline`.
-   - Policy 2 (optional, for manual access from your laptop): action
-     **Allow**, include **Emails** your own address.
 3. Do **not** create an Access application for `pressline.asevinc.com`. The
    demo must stay public for visitors.
 
-Manual SSH from your laptop (with policy 2) uses `cloudflared` as proxy:
+Check from anywhere: `curl -sI https://ssh-pressline.asevinc.com` returns `302`
+(redirect to the Access login) instead of `200`. Manual administration does not
+go through this hostname; use the LAN path from the Proxmox host
+(`ssh admin@<lan-ip>`).
 
-```sshconfig
-# ~/.ssh/config on the laptop
-Host pressline
-    HostName ssh-pressline.asevinc.com
-    User deploy
-    IdentityFile ~/.ssh/pressline_deploy
-    ProxyCommand cloudflared access ssh --hostname %h
-```
-
-The first `ssh pressline` opens a browser for the Access login. From the LAN you
-can of course also connect to `<lan-ip>` directly.
+The service token's secret is shown only once. If it is lost, delete the token,
+create a new one and select the new token in the application's policy.
 
 ## 5. Pinned host key (`DEPLOY_KNOWN_HOSTS`)
 
@@ -232,13 +240,10 @@ The output is one line, for example
 `ssh-pressline.asevinc.com ssh-ed25519 AAAAC3Nza...`. That line is the secret
 `DEPLOY_KNOWN_HOSTS`. The hostname must equal `DEPLOY_SSH_HOST` exactly.
 
-To cross-check from the laptop through the Access proxy, connect once with a
-throwaway known-hosts file and compare the fingerprints:
+If the file is missing, read the key from the running daemon instead:
 
 ```bash
-ssh -o UserKnownHostsFile=/tmp/kh -o StrictHostKeyChecking=accept-new pressline true
-ssh-keygen -lf /tmp/kh                                      # laptop view
-ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub            # on the VM, must match
+ssh-keyscan -t ed25519 127.0.0.1 2>/dev/null | sed 's/^127\.0\.0\.1/ssh-pressline.asevinc.com/'
 ```
 
 Reinstalling the VM or regenerating host keys requires updating the secret.
@@ -261,7 +266,7 @@ Repository **Settings**, **Environments**, **New environment** `production`:
 | `CF_ACCESS_CLIENT_SECRET` | Client secret of the service token |
 | `DEPLOY_SSH_HOST` | `ssh-pressline.asevinc.com` |
 | `DEPLOY_SSH_USER` | `deploy` |
-| `DEPLOY_SSH_KEY` | content of `~/.ssh/pressline_deploy` (private key, including the BEGIN/END lines) |
+| `DEPLOY_SSH_KEY` | the private deploy key from section 2.5, including the BEGIN/END lines |
 | `DEPLOY_KNOWN_HOSTS` | the line from section 5 |
 
 With the GitHub CLI:
@@ -272,7 +277,7 @@ gh secret set CF_ACCESS_CLIENT_ID     --env production
 gh secret set CF_ACCESS_CLIENT_SECRET --env production
 gh secret set DEPLOY_SSH_HOST         --env production --body ssh-pressline.asevinc.com
 gh secret set DEPLOY_SSH_USER         --env production --body deploy
-gh secret set DEPLOY_SSH_KEY          --env production < ~/.ssh/pressline_deploy
+gh secret set DEPLOY_SSH_KEY          --env production   # paste the key from section 2.5
 gh secret set DEPLOY_KNOWN_HOSTS      --env production --body "ssh-pressline.asevinc.com ssh-ed25519 AAAA..."
 ```
 
@@ -297,15 +302,26 @@ Make the package public, then use **Re-run failed jobs** on that workflow run.
 
 ## 7. Host configuration (`/opt/pressline/.env`)
 
-Copy the template from the repository and fill in real values:
+Create the file on the VM; the secrets are generated there and never leave it
+(`.env.prod.example` in the repository documents the same variables):
 
 ```bash
-# on the laptop, from the repository root
-scp .env.prod.example pressline:/opt/pressline/.env
-# on the VM, as deploy
-chmod 600 /opt/pressline/.env
-openssl rand -hex 32   # run once per secret and paste the output
-nano /opt/pressline/.env
+GH_OWNER=<owner>
+sudo -u deploy tee /opt/pressline/.env > /dev/null <<EOF
+PRESSLINE_IMAGE_OWNER=${GH_OWNER}
+PRESSLINE_IMAGE_TAG=latest
+POSTGRES_PASSWORD=$(openssl rand -hex 32)
+PRESSLINE_SECRET_KEY=$(openssl rand -hex 32)
+PRESSLINE_ADMIN_PASSWORD=$(openssl rand -base64 18 | tr -d '/+=')
+PRESSLINE_ENV=prod
+PRESSLINE_DEMO_MODE=true
+PRESSLINE_PUBLIC_URL=https://pressline.asevinc.com
+PRESSLINE_GIT_REPO_URL=https://github.com/${GH_OWNER}/pressline
+PRESSLINE_LOG_LEVEL=INFO
+TZ=Europe/Berlin
+EOF
+sudo chmod 600 /opt/pressline/.env
+sudo grep ADMIN /opt/pressline/.env    # the admin password, when you need it
 ```
 
 | Variable | Notes |
