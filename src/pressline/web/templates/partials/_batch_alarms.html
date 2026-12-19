@@ -7,6 +7,7 @@
     {% endif %}
   </header>
   {% if detail.alarms %}
+  <div class="table-scroll">
   <table class="table alarm-table">
     <thead>
       <tr><th scope="col">Severity</th><th scope="col">Alarm</th><th scope="col" class="num">Station</th><th scope="col">Message</th><th scope="col">Raised</th><th scope="col">Acknowledgement</th></tr>
@@ -35,6 +36,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% else %}
   <p class="empty-state" data-testid="batch-alarms-empty">No alarms were raised for this batch.</p>
   {% endif %}
