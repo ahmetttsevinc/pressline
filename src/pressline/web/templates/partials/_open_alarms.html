@@ -5,6 +5,7 @@
     <p class="card-sub">Most severe first. {% if not can_ack %}Acknowledging needs role operator or QA.{% endif %}</p>
   </header>
   {% if alarms %}
+  <div class="table-scroll">
   <table class="table alarm-table" data-testid="open-alarm-list">
     <thead>
       <tr><th scope="col">Severity</th><th scope="col">Alarm</th><th scope="col" class="num">Station</th><th scope="col">Message</th><th scope="col">Raised</th>{% if can_ack %}<th scope="col"><span class="visually-hidden">Action</span></th>{% endif %}</tr>
@@ -28,6 +29,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% if view.kpis.open_alarm_count > alarms | length %}
   <p class="table-foot muted">Showing the {{ alarms | length }} newest of {{ view.kpis.open_alarm_count }} open alarms.</p>
   {% endif %}

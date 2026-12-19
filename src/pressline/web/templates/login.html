@@ -1,20 +1,60 @@
 {% extends "base.html" %}
 {% block title %}Log in{% endblock %}
 {% block body_class %}login-body{% endblock %}
+{% block public_nav %}
+<nav class="public-nav" aria-label="Main">
+  <a href="#main">Overview</a><a href="#process">How it works</a><a href="/docs">API reference ↗</a>
+</nav>
+<a class="entry" href="#login">Log in <span aria-hidden="true">→</span></a>
+{% endblock %}
 {% block content %}
+<section class="hero" aria-labelledby="intro-title">
+  <div class="intro">
+    <p class="kicker"><svg width="30" height="20" viewBox="0 0 30 20" aria-hidden="true"><path d="M0 10H7L10 4L14 18L18 1L22 10H30"/></svg>Production monitoring</p>
+    <h1 id="intro-title">Tablet press<br><em>intelligence.</em></h1>
+    <p class="lead">Monitor every tablet, detect punch wear and trace every batch decision with real-time data from your rotary press.</p>
+    <div class="hero-actions">
+      {% if demo_mode %}
+      <form method="post" action="/login">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="next" value="{{ next_url }}">
+        <input type="hidden" name="username" value="operator">
+        <input type="hidden" name="password" value="operator123!">
+        <button class="entry primary" title="Log in as demo operator">Launch demo <span aria-hidden="true">→</span></button>
+      </form>
+      {% else %}<a class="entry primary" href="#login">Log in →</a>{% endif %}
+      <a class="entry tour" href="#process"><svg viewBox="0 0 24 24" width="20" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M10 8L16 12L10 16Z" fill="currentColor" /></svg>How it works</a>
+    </div>
+  </div>
+  <div class="instrument">
+    <div class="stage"><img src="/static/img/press.webp" alt="Rotary press turret with 36 sets of punches arranged around the die table"></div>
+    <div class="callout"><b>PRESS01</b><small>36 stations</small></div>
+    <div class="tools" hidden>
+      <button id="turn" title="Drag the model or use the arrow keys here"><svg viewBox="0 0 24 24"><path d="M8 17C-4 14 1 6 12 6S28 14 16 17M5 12L9 17L4 20"/></svg>Rotate</button>
+      <button id="explode" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 7L12 2L22 7L12 12Z M2 12L12 17L22 12M2 17L12 22L22 17"/></svg>Exploded view</button>
+    </div>
+  </div>
+</section>
+<section class="features" aria-label="Platform features">
+{% for title,desc,path in [
+('Live monitoring','Per-tablet measurements','M2 16H9L13 5L19 27L23 16H30'),
+('Process control','SPC charts and capability','M4 3V28H30M9 21L15 13L20 17L29 6M23 6H29V12'),
+('Smart alarms','Station-level fault detection','M5 23H27L25 19V13A9 9 0 0 0 7 13V19ZM13 27Q16 31 19 27M16 1V4'),
+('Audit trail','Tamper-evident records','M16 2L28 7V15Q27 25 16 30Q5 25 4 15V7ZM10 15L15 20L23 11')] %}
+<div><svg viewBox="0 0 32 32" aria-hidden="true"><path d="{{ path }}"/></svg><div><h2>{{ title }}</h2>{{ desc }}</div></div>
+{% endfor %}
+</section>
+<section id="process" aria-label="How it works">
+  <div class="stage"><img src="/static/img/press.webp" alt="Sample press assembly"><span class="station-note" hidden>Station 7 · Sample punch wear</span></div>
+  <div class="chapters">
+    <article><p class="kicker">01 / Ingest</p><h2>Follow each revolution.</h2><p>Each pair of punches compresses powder into a tablet. PressLine brings live OPC UA readings, CSV files and REST data into one time series store.</p></article>
+    <article><p class="kicker">02 / Detect</p><h2>Pinpoint a worn punch.</h2><p>In the demo, inject punch wear at station 7. Watch its compression force drop and acknowledge the alarm. X-bar/S charts, Cp/Cpk and Nelson rules help you assess the batch.</p></article>
+    <article><p class="kicker">03 / Review</p><h2>Trace the decision.</h2><p>Open high-severity alarms block release. QA reviews the batch and signs the decision electronically. A hash-chained audit trail preserves the record.</p><a href="#login">Access PressLine →</a></article>
+  </div>
+</section>
 <div class="login-layout">
-  <section class="login-intro" aria-labelledby="intro-title">
-    <p class="eyebrow">Rotary tablet press / PRESS01</p>
-    <h1 id="intro-title">Production data you can sign off.</h1>
-    <p class="login-lead">PressLine collects per-tablet measurements from a rotary tablet press, watches them with statistical process control, raises alarms and keeps a tamper-evident record of every decision.</p>
-    <ul class="login-points">
-      <li><span class="point-key">Ingest</span> OPC UA, CSV and REST into one time series store</li>
-      <li><span class="point-key">SPC</span> X-bar/S control charts, Cp/Cpk, Nelson rules, station analysis</li>
-      <li><span class="point-key">Records</span> hash-chained audit trail and electronic batch signatures</li>
-    </ul>
-  </section>
-
-  <section class="card login-card" aria-labelledby="login-title">
+  <div><p class="kicker">PressLine / Access</p><h2>Production data you can sign off.</h2></div>
+  <section class="card login-card" id="login" tabindex="-1" aria-labelledby="login-title">
     <h2 id="login-title" class="card-title">Log in</h2>
     {% if error %}
     <div class="form-alert" role="alert" data-testid="login-error">{{ error }}</div>
@@ -24,7 +64,7 @@
       <input type="hidden" name="next" value="{{ next_url }}">
       <div class="field">
         <label for="login-username">Username</label>
-        <input id="login-username" name="username" type="text" autocomplete="username" required autofocus value="{{ username }}" data-testid="login-username">
+        <input id="login-username" name="username" type="text" autocomplete="username" required {% if error %}autofocus{% endif %} value="{{ username }}" data-testid="login-username">
       </div>
       <div class="field">
         <label for="login-password">Password</label>
@@ -63,3 +103,4 @@
   </section>
 </div>
 {% endblock %}
+{% block scripts %}<script type="module" src="/static/js/press.js?v={{ static_version }}"></script>{% endblock %}
